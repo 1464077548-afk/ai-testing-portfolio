@@ -390,7 +390,8 @@ report（汇总唯一一份 Allure）
 - **报告失败不阻断**（`allow_failure`），但用例失败一定阻断——
   报告是展示层，不能替产品缺陷背锅。
 
-GitHub Actions（`gitlab-qa/.github/workflows/ci.yml`）与 GitLab CI 保持同一套分层；
+GitHub Actions（仓库根 `.github/workflows/ci.yml`，`working-directory: gitlab-qa`）
+与 GitLab CI 保持同一套分层；
 根 `.gitlab-ci.yml` 是 monorepo 的实际门禁。
 
 ---

@@ -407,7 +407,7 @@ JUnit XML 把模块写成包路径（`tests.api.test_auth`），把类塞进 `cl
 
 两套配置并存，内容等价：
 
-- `.github/workflows/ci.yml` —— 8 个 job，含真实 GitLab CE service
+- 仓库根 `.github/workflows/ci.yml` —— 8 个 job，含真实 GitLab CE service
 - `.gitlab-ci.yml` —— 4 个 stage，同样起 service 测真实例
 
 共同约定：**分 job 并行跑，但最终合并成一份报告**。
@@ -711,7 +711,7 @@ Allure 首页 Environment 显示 `Contract.*`，每条做过校验的用例挂
   `/projects/{id}/members` 把 `access_level` 写成 `string`，实际是 `integer`。
   这些是规范缺陷，由 `test_official_spec_defects_are_documented` 如实记录，
   不纳入门禁、不进基线。
-- `.github/workflows/ci.yml` 的 `api` job 仍起 `gitlab/gitlab-ce:17.5.0-ce.0`，
+- 仓库根 `.github/workflows/ci.yml` 的 `api` job 仍起 `gitlab/gitlab-ce:17.5.0-ce.0`，
   与契约锁的 19.0.1 不一致；本机实例是 19.0.1。版本不同时契约结果需结合版本
   解读，`test_instance_version_is_recorded` 会把两个版本并排写进 Allure。
 
