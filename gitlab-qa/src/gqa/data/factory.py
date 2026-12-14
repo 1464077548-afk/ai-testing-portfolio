@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 
 from gqa.api.client import GitLabError
 from gqa.api.resources import GitLab
+from gqa.utils.wait import wait_until
 
 
 def _suffix(n: int = 8) -> str:
@@ -151,12 +152,42 @@ class DataFactory:
         resp = self.gl.repository.create_branch(project_id, name, ref)
         data = resp.json_data
         self.ledger.branches.append((project_id, name))
+        # Gitaly 建好 ref 与「分支对外可读」之间有一个很短的窗口。并行跑、
+        # 实例负载高时，紧接着在分支上写文件会 400
+        # "reference update: reference does not point to expected object"——
+        # 这是环境时序，不是产品缺陷。等到分支真的可读再返回，
+        # 把这类偶发失败挡在数据准备阶段（失败信息明确指向分支名）。
+        if not wait_until(self._branch_readable(project_id, name), timeout=15,
+                          interval=0.3, description=f"分支 {name} 可读"):
+            raise RuntimeError(
+                f"分支 {name} 创建后 15 秒内仍不可读（项目 {project_id}），"
+                "后续写文件会因 ref 未就绪而 400；请检查实例 Gitaly 健康状态")
         return data
+
+    def _branch_readable(self, project_id: int, name: str):
+        def probe() -> bool:
+            resp = self.gl.client.get(
+                f"/projects/{project_id}/repository/branches/{name}",
+                expect=(200, 404))
+            return resp.status == 200
+        return probe
 
     def file(self, project_id: int, path: str, content: str, branch: str = "main"):
         """写文件。不登记回收：它随项目一起消失，单独删反而多一次失败点。"""
-        return self.gl.repository.create_file(
-            project_id, path, branch, content, f"qa: add {path}")
+        # 与 branch() 的等待互补：极少数情况下分支已可读，但 Gitaly 对
+        # 该 ref 的提交入口还没就绪，仍会返回 400 reference update。
+        # 只对这一个明确的、与数据一致性相关的错误做有限重试；
+        # 其他 4xx（权限、路径非法）立即失败，不能被重试掩盖。
+        for attempt in range(3):
+            try:
+                return self.gl.repository.create_file(
+                    project_id, path, branch, content, f"qa: add {path}")
+            except GitLabError as exc:
+                if (attempt == 2 or exc.status != 400
+                        or "reference" not in exc.message.lower()):
+                    raise
+                time.sleep(0.5 * (attempt + 1))
+        raise RuntimeError("unreachable")
 
     def tag(self, project_id: int, name: str | None = None, ref: str = "main") -> dict:
         name = name or self._uniq("tag")

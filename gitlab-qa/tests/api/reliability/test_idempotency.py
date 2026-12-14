@@ -28,6 +28,7 @@ import pytest
 
 from gqa.api.client import GitLabClient
 from gqa.api.verdict import message_of
+from gqa.utils.wait import wait_until
 
 pytestmark = [
     pytest.mark.api,
@@ -426,8 +427,17 @@ def test_concurrent_branch_create_yields_one_ref(gl, settings, a_project):
         params={"branch": name, "ref": "main"}))
 
     codes = sorted(r.status for r in results)
-    refs = [x["name"] for x in gl.repository.branches(pid).json_data
-            if x["name"] == name]
+    refs: list[str] = []
+
+    def branch_visible() -> bool:
+        # 分支列表有短暂的读后写延迟：刚建好的 ref 可能下一拍才出现。
+        # 用轮询而不是 sleep，快环境不浪费时间，慢环境不会假失败。
+        refs[:] = [x["name"] for x in gl.repository.branches(pid).json_data
+                   if x["name"] == name]
+        return bool(refs)
+
+    wait_until(branch_visible, timeout=20, interval=0.5,
+               description=f"并发创建的分支 {name} 可读")
 
     assert not any(500 <= c < 600 for c in codes), f"并发建分支触发服务端错误：{codes}"
     assert len(refs) == 1, f"同名分支出现了 {len(refs)} 条 ref：{codes}"

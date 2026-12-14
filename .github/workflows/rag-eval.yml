@@ -16,10 +16,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # 仓库没有 uv.lock：v3 的 enable-cache 会因找不到 **/uv.lock 直接报 error。
+      # 要么关缓存，要么提交 lock 文件；这里先关缓存，保持零锁依赖的轻量定位。
       - name: Install uv
-        uses: astral-sh/setup-uv@v3
+        uses: astral-sh/setup-uv@v6
         with:
-          enable-cache: true
+          enable-cache: false
 
       # 核心链路零依赖，CI 只需要 dev（pytest/ruff）。
       # 不要 uv sync 全量：full 里的 ragas 很重，拉慢流水线且这里根本用不到。
@@ -44,3 +46,4 @@ jobs:
         with:
           name: eval-report
           path: rag-eval/out/
+          if-no-files-found: ignore
