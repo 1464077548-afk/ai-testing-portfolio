@@ -5,9 +5,23 @@
 
 ## 1. 为什么流水线在仓库根
 
-GitLab 只读仓库根的 `.gitlab-ci.yml`。这是 monorepo —— `gitlab-qa/` 是目录，不是独立仓库，
-把配置写进子目录 = 永远不会被触发。因此所有 job 统一 `cd gitlab-qa` 再执行，
-`gitlab-qa/.gitlab-ci.yml` 仅作为"拆成独立仓库时"的参考。
+两个平台都**只读仓库根**的流水线配置：GitLab 读 `.gitlab-ci.yml`，GitHub Actions 读
+`.github/workflows/*.yml`。这是 monorepo —— 子工程只是目录，不是独立仓库，
+把配置写进子目录 = 永远不会被触发（踩过的真坑：workflow 放在 `gitlab-qa/.github/workflows/`，
+仓库里看着有 CI，GitHub 侧 `actions/runs` 却始终是 0）。
+
+因此根目录统一放四份配置：
+
+| 文件 | 平台 | 覆盖 |
+|---|---|---|
+| `.gitlab-ci.yml` | GitLab CE（自建） | 整仓编排：unit / smoke / 回归 / 性能 / 安全 / 报告 |
+| `.github/workflows/ci.yml` | GitHub Actions | `gitlab-qa` 主工程，`defaults.run.working-directory: gitlab-qa` |
+| `.github/workflows/api-lab.yml` | GitHub Actions | `api-lab` 练手工程（PR + 夜间） |
+| `.github/workflows/rag-eval.yml` | GitHub Actions | `rag-eval` RAG 评测工程 |
+
+GitHub 侧 `defaults.run.working-directory` 让所有 `run` 步骤进入子工程；
+但 `uses:` 步骤（如 upload-artifact）不吃这个设置，路径必须显式带子工程前缀（如 `gitlab-qa/allure-results`）。
+子工程里保留的 `.gitlab-ci.yml` 仅作"拆成独立仓库时"的参考，不会被执行。
 
 ## 2. 四档触发源
 

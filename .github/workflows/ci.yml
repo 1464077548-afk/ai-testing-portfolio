@@ -23,6 +23,12 @@ concurrency:
 env:
   PYTHONUNBUFFERED: "1"
 
+# monorepo：workflow 必须放仓库根，GitHub 才会触发。
+# 所有 run 步骤统一进入子工程目录；uses 步骤的路径在下方单独加 gitlab-qa 前缀。
+defaults:
+  run:
+    working-directory: gitlab-qa
+
 jobs:
   # ------------------------------------------------------------------
   # 1. 框架自检：不联网、不要被测系统，秒级反馈
@@ -44,7 +50,7 @@ jobs:
         if: always()
         with:
           name: results-unit
-          path: allure-results
+          path: gitlab-qa/allure-results
 
   # ------------------------------------------------------------------
   # 2. 冒烟：只读用例，任何环境都能过，PR 门禁
@@ -71,7 +77,7 @@ jobs:
         if: always()
         with:
           name: results-smoke
-          path: allure-results
+          path: gitlab-qa/allure-results
 
   # ------------------------------------------------------------------
   # 3. 靶机全量：不需要真实 GitLab，一条命令跑完六层（含 UI/E2E/性能）
@@ -103,7 +109,7 @@ jobs:
         if: always()
         with:
           name: results-mock
-          path: allure-results
+          path: gitlab-qa/allure-results
 
   # ------------------------------------------------------------------
   # 4. 接口全量：起一个真实 GitLab CE，跑写操作
@@ -158,8 +164,8 @@ jobs:
         with:
           name: results-api
           path: |
-            allure-results
-            artifacts/coverage/
+            gitlab-qa/allure-results
+            gitlab-qa/artifacts/coverage/
 
   # ------------------------------------------------------------------
   # 5. UI：Playwright，只在主干跑（PR 上太慢）
@@ -183,7 +189,7 @@ jobs:
         if: always()
         with:
           name: results-ui
-          path: allure-results
+          path: gitlab-qa/allure-results
 
   # ------------------------------------------------------------------
   # 6. 性能：只在手动触发跑。放 PR 上会污染结论——
@@ -207,7 +213,7 @@ jobs:
         if: always()
         with:
           name: results-perf
-          path: allure-results
+          path: gitlab-qa/allure-results
 
   # ------------------------------------------------------------------
   # 7. 安全：只在手动触发跑，且**只对白名单内的目标执行**
@@ -236,7 +242,7 @@ jobs:
         if: always()
         with:
           name: results-security
-          path: allure-results
+          path: gitlab-qa/allure-results
 
   # ------------------------------------------------------------------
   # 7.5 flake 治理：隔离区体检每次都跑，稳定性采样只在手动触发。
@@ -270,7 +276,7 @@ jobs:
         if: always()
         with:
           name: flake-report
-          path: artifacts/flake/
+          path: gitlab-qa/artifacts/flake/
 
   # ------------------------------------------------------------------
   # 8. 汇总：合并各 job 的结果，产出一份完整 Allure 报告
@@ -287,7 +293,7 @@ jobs:
         with:
           pattern: results-*
           merge-multiple: true
-          path: allure-results
+          path: gitlab-qa/allure-results
       - name: 注入缺陷归类与构建信息
         run: |
           cp allure/categories.json allure-results/ 2>/dev/null || true
@@ -304,8 +310,8 @@ jobs:
         uses: simple-elf/allure-report-action@master
         if: always()
         with:
-          allure_results: allure-results
-          allure_report: allure-report
+          allure_results: gitlab-qa/allure-results
+          allure_report: gitlab-qa/allure-report
           gh_pages: gh-pages
           allure_history: allure-history
       - name: 报告界面汉化

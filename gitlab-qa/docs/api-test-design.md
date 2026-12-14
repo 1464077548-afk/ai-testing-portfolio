@@ -287,7 +287,8 @@ text = assert_error(resp, 409, "already exists")   # 失败时消息自带 URL/�
 | 并发创建同名里程碑 | 落库只允许一条 | 实测 TOCTOU 落库 2 条 → `xfail(strict=False)` |
 
 竞态类 `xfail` 用 `strict=False` 是刻意的：**「这轮没复现」不该让构建随机红**。
-但用例保留在套件里持续观察，复现时报告会显示 XPASS，提醒复核。
+用例保留在套件里持续观察：复现时显示 XFAIL，未复现（通过）时显示 XPASS，
+两种结果都会留在报告里供复核。
 
 ### 8.2 分页完整性
 
@@ -403,7 +404,7 @@ GitHub Actions（`gitlab-qa/.github/workflows/ci.yml`）与 GitLab CI 保持同�
 | 框架自检 | **89** 条（断言库 43 + 规范 8 + 框架/契约/YAML 自检） | `pytest tests/unit` |
 | 接口目录覆盖率 | 86 个手工目录端点 | `artifacts/coverage/api_coverage.md` |
 | 官方契约覆盖率 | 762 个可校验操作 | `artifacts/coverage/contract_coverage.md` |
-| 已知缺陷 | 11 xfail + 2 竞态 xpass（strict=False） | 用例清单「已知缺陷」面板 |
+| 已知缺陷 | 5 个 xfail 用例函数 / 13 条可执行 xfail（含 2 条竞态，strict=False） | 用例清单「已知缺陷」面板 |
 
 **对账工具**（数字不手抄）：
 
