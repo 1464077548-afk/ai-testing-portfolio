@@ -126,14 +126,18 @@ jobs:
           python-version: "3.13"
           cache: pip
       - run: pip install -e ".[dev]"
+      # 契约锁绑定 GitLab 19.0.1，实例必须同版本：17.5.0 的分页头与字段
+      # 与 19.x 契约不一致，拿它跑 19.0.1 的契约用例会大面积假红。
+      # 用 latest 与本机靶场（docker inspect 确认为 gitlab/gitlab-ce:latest）同款；
+      # 版本漂移由下面的「版本一致性」步骤显式检查并告警。
       - name: 启动 GitLab CE
         run: |
           docker run -d --name gitlab \
-            --shm-size 2gb \
+            --shm-size 4gb \
             -p 8929:80 -p 2222:22 \
             -e GITLAB_ROOT_PASSWORD="$ROOT_PW" \
             -e GITLAB_OMNIBUS_CONFIG="external_url 'http://localhost:8929'; nginx['listen_port']=80; gitlab_rails['initial_root_password']='$ROOT_PW'" \
-            gitlab/gitlab-ce:17.5.0-ce.0
+            gitlab/gitlab-ce:latest
       - name: 等待实例就绪
         run: |
           for i in $(seq 1 60); do
@@ -150,6 +154,18 @@ jobs:
                   --container gitlab --user root 2>/dev/null | tail -1)
           echo "::add-mask::$TOKEN"
           echo "token=$TOKEN" >> "$GITHUB_OUTPUT"
+      - name: 版本一致性（契约锁 vs 实例，不一致只告警不阻断）
+        env:
+          GITLAB_BASE_URL: http://localhost:8929
+          GITLAB_TOKEN: ${{ steps.token.outputs.token }}
+        run: |
+          LOCKED=$(python -c "import json; print(json.load(open('docs/openapi.lock.json', encoding='utf-8')).get('gitlab_version','19.0.1'))")
+          ACTUAL=$(curl -s -H "PRIVATE-TOKEN: $GITLAB_TOKEN" \
+                   http://localhost:8929/api/v4/version | python -c "import json,sys; print(json.load(sys.stdin).get('version','?'))")
+          echo "契约锁版本: $LOCKED / 实例版本: $ACTUAL"
+          if [ "${ACTUAL%%.*}" != "${LOCKED%%.*}" ]; then
+            echo "::warning::契约锁与实例大版本不一致，契约结果需结合版本解读"
+          fi
       - name: 接口全量
         env:
           GITLAB_BASE_URL: http://localhost:8929
