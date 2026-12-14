@@ -26,7 +26,7 @@ import threading
 import allure
 import pytest
 
-from gqa.api.client import GitLabClient
+from gqa.api.client import GitLabClient, GitLabError
 from gqa.api.verdict import message_of
 from gqa.utils.wait import wait_until
 
@@ -67,6 +67,7 @@ def _race(settings, n: int, fn) -> list:
     用 Barrier 而不是 sleep：要让服务器真的同时收到两个请求。
     """
     results: list = []
+    errors: list[BaseException] = []
     lock = threading.Lock() #保护 results.append
     gate = threading.Barrier(n)  
     #栅栏等待 **全部 n 个线程都到达 `gate.wait()` 这一行**，才统一放行。
@@ -74,15 +75,26 @@ def _race(settings, n: int, fn) -> list:
     #1. - 保证：所有线程**尽可能同一时刻**调用 `fn(client)` 发请求，放大竞态触发概率。
     def worker() -> None:
         client = GitLabClient(settings.base_url, token=settings.token,
-                              timeout=settings.timeout, retries=0)
+                              timeout=settings.timeout, retries=1)
                               #- `requests.Session` 非线程安全，自带连接池。
                               # - 如果共用同一个 client，请求会在客户端排队串行发送 → 测不出并发问题，用例无效。
-                              # - `retries=0` 很关键：并发测试不要自动重试，重试会掩盖 409 / 冲突报错、干扰结果统计。
+                              # - `retries=1` 只重试「连接层异常」和 429：CI 上并发请求偶发
+                              #   RemoteDisconnected，客户端不重试会让用例以空结果假红。
+                              #   4xx（含 409 冲突）绝不重试，竞态语义不变。
         try:
             gate.wait()
-            resp = fn(client)
+            try:
+                resp = fn(client)
+            except GitLabError as exc:
+                # 连接层失败的 status 是 0；重试一次仍失败就交给主线程报错。
+                if exc.status != 0:
+                    raise
+                resp = fn(client)
             with lock:
                 results.append(resp)
+        except BaseException as exc:  # noqa: BLE001  线程里的异常必须带回主线程
+            with lock:
+                errors.append(exc)
         finally:
             client.close()
 
@@ -91,6 +103,13 @@ def _race(settings, n: int, fn) -> list:
         t.start()
     for t in threads:
         t.join()
+    if errors:
+        # 不能让线程异常变成「结果为空」这种难以定位的失败：
+        # 主线程明确报告失败数量、成功请求的状态码和第一条异常。
+        raise AssertionError(
+            f"{n} 个并发请求中 {len(errors)} 个在客户端层失败"
+            f"（已完成 {sorted(r.status for r in results)}）：{errors[0]!r}"
+        ) from errors[0]
     return results
 
 
