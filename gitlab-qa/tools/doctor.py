@@ -152,19 +152,23 @@ def issue_token(args: argparse.Namespace) -> int:
         # 这条路径走 rails runner，用不到密码；不说明的话会被误以为"密码没生效"
         print(f"{NOTE}--password 在 --issue-token 模式下不参与（无密码换 PAT 的公开 API）")
 
-    value = args.token_value or "QaLabToken-2026"
     scopes = ",".join(f":{s}" for s in SCOPES)
 
     # 先删同名旧 token：GitLab 允许同名 token 并存，重跑几次就会攒一堆
     # 分不清哪个在用，也让"换 token"变成玄学。删掉才是幂等的。
+    #
+    # 不调用 set_token()：那是 Enterprise Edition 的方法，CE（GitHub CI 里
+    # 起的 gitlab/gitlab-ce）没有，`NoMethodError: undefined method set_token`
+    # 会让 Token 签发整步失败。create + save! 时 GitLab 会自己生成 token，
+    # 刚创建完的 t.token 就是明文，直接 puts 出来即可。
     script = (
-        f"user = User.find_by_username('{args.user}') || User.find_by_username('root'); " ## 找到用户，优先取传入的 args.user，找不到 fallback 到 root
-        f"raise 'user not found' if user.nil?; "## 找不到直接抛异常
-        f"user.personal_access_tokens.where(name: 'gitlab-qa').find_each {{ |old| old.destroy! }}; " ## 删除所有同名旧的 gitlab-qa 令牌，避免重名冲突
+        f"user = User.find_by_username('{args.user}') || User.find_by_username('root'); "
+        f"raise 'user not found' if user.nil?; "
+        f"user.personal_access_tokens.where(name: 'gitlab-qa').find_each {{ |old| old.destroy! }}; "
         f"t = user.personal_access_tokens.create("
-        f"name: 'gitlab-qa', scopes: [{scopes}], expires_at: 365.days.from_now); " ## 创建新 PAT，指定名称、权限范围、1年后过期
-        f"t.set_token('{value}'); t.save!; " ## 设置自定义明文 token（GitLab 企业版支持 set_token，社区版早期版本不支持！）
-        f"puts t.token" # 打印token，供外部subprocess捕获
+        f"name: 'gitlab-qa', scopes: [{scopes}], expires_at: 365.days.from_now); "
+        f"raise t.errors.full_messages.join(', ') unless t.persisted?; "
+        f"puts t.token"
     )
     cmd = ["docker", "exec", "-i", container,
            "gitlab-rails", "runner", "--environment", "production", script] #`gitlab-rails runner`：GitLab 内置 Rails 控制台脚本执行器
@@ -212,7 +216,8 @@ def main() -> int:
     parser.add_argument("--password", "-p", default=None, metavar="PASSWORD", help="GitLab用户密码")
     parser.add_argument("--container", "-c", default=None,
                         help="Docker容器名，默认自动发现（本项目为 gitlab-ce）")
-    parser.add_argument("--token-value", default=None, help="指定PAT明文，用于固定token复现测试")
+    parser.add_argument("--token-value", default=None,
+                        help="已废弃：GitLab CE 不支持 set_token，PAT 明文由服务端自动生成")
     args = parser.parse_args()
 
     '''
