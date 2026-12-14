@@ -21,20 +21,22 @@ jobs:
         with:
           enable-cache: true
 
+      # 核心链路零依赖，CI 只需要 dev（pytest/ruff）。
+      # 不要 uv sync 全量：full 里的 ragas 很重，拉慢流水线且这里根本用不到。
       - name: Sync deps
-        run: uv sync --frozen || uv sync
+        run: uv sync --extra dev
 
       - name: Lint
-        run: uv run ruff check .
+        run: uv run --no-sync ruff check .
 
       - name: Tests
-        run: uv run pytest -q
+        run: uv run --no-sync pytest -q
 
       - name: Adapter contract checks (offline)
-        run: uv run python tools/verify_adapters.py
+        run: uv run --no-sync python tools/verify_adapters.py
 
       - name: Smoke eval (mock target, no secrets)
-        run: uv run python demo.py run --suite configs/suites/smoke.json --out out
+        run: uv run --no-sync python demo.py run --suite configs/suites/smoke.json --out out
 
       - name: Upload report
         if: always()
