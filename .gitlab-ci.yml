@@ -116,6 +116,9 @@ quarantine:
 # 2. 冒烟：只读、不需要写权限，每次提交都跑
 # ---------------------------------------------------------------------
 smoke:
+  # 被测实例只有一个：同一时刻只允许一个 job 写它，
+  # 否则并发流水线会互相撞「name has already been taken」与 ReadTimeout。
+  resource_group: shared-gitlab-target
   stage: smoke
   timeout: 15 minutes
   script:
@@ -131,6 +134,9 @@ smoke:
 #    而且 ui/e2e 失败时并行的 api 结果不会被连带丢掉。
 # ---------------------------------------------------------------------
 regression:api:
+  # 被测实例只有一个：同一时刻只允许一个 job 写它，
+  # 否则并发流水线会互相撞「name has already been taken」与 ReadTimeout。
+  resource_group: shared-gitlab-target
   stage: regression
   timeout: 30 minutes
   rules: *regression_rules
@@ -142,6 +148,9 @@ regression:api:
     paths: ["$GQA_DIR/$ALLURE_RESULTS/"]
 
 regression:ui:
+  # 被测实例只有一个：同一时刻只允许一个 job 写它，
+  # 否则并发流水线会互相撞「name has already been taken」与 ReadTimeout。
+  resource_group: shared-gitlab-target
   stage: regression
   timeout: 30 minutes
   rules: *regression_rules
@@ -162,6 +171,9 @@ regression:ui:
     paths: ["$GQA_DIR/$ALLURE_RESULTS/"]
 
 regression:e2e:
+  # 被测实例只有一个：同一时刻只允许一个 job 写它，
+  # 否则并发流水线会互相撞「name has already been taken」与 ReadTimeout。
+  resource_group: shared-gitlab-target
   stage: regression
   timeout: 30 minutes
   rules: *regression_rules
@@ -184,6 +196,9 @@ regression:e2e:
 #    环境本身退化时用例会 skip 并写明原因 —— skip 不是 pass。
 # ---------------------------------------------------------------------
 perf:
+  # 被测实例只有一个：同一时刻只允许一个 job 写它，
+  # 否则并发流水线会互相撞「name has already been taken」与 ReadTimeout。
+  resource_group: shared-gitlab-target
   stage: perf
   timeout: 30 minutes
   rules: *nightly_rules
@@ -200,6 +215,9 @@ perf:
 #    所以 ensure_member 失败时让 job 直接红，而不是靠用例 skip 混过去。
 # ---------------------------------------------------------------------
 security:
+  # 被测实例只有一个：同一时刻只允许一个 job 写它，
+  # 否则并发流水线会互相撞「name has already been taken」与 ReadTimeout。
+  resource_group: shared-gitlab-target
   stage: security
   timeout: 30 minutes
   rules: *nightly_rules
