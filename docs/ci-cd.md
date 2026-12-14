@@ -23,6 +23,12 @@ GitHub 侧 `defaults.run.working-directory` 让所有 `run` 步骤进入子工�
 但 `uses:` 步骤（如 upload-artifact）不吃这个设置，路径必须显式带子工程前缀（如 `gitlab-qa/allure-results`）。
 子工程里保留的 `.gitlab-ci.yml` 仅作"拆成独立仓库时"的参考，不会被执行。
 
+GitHub `api` job 会临时起一个 `gitlab/gitlab-ce:latest`。**就绪探针不能用
+`/-/health`**：GitLab 19 上该端点已下线，返回 404（本机 19.0.1 与 CI 都实测），
+拿它判就绪会让已经启动好的实例白等 10 分钟后超时。现在用
+`/users/sign_in` 返回 200 作为 Rails 就绪信号，并在循环里检查容器是否提前退出，
+退出则立刻打印 `docker logs` 失败，不再空耗整个超时窗口。
+
 ## 2. 四档触发源
 
 | 触发源 | 什么时候 | 跑什么 | 回答什么问题 | 耗时量级 |

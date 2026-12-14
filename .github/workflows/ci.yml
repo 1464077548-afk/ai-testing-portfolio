@@ -140,12 +140,19 @@ jobs:
             gitlab/gitlab-ce:latest
       - name: 等待实例就绪
         run: |
+          # GitLab 19.x 的 /-/health 默认返回 404（本机 19.0.1 实测），
+          # 拿它当就绪探针会让已经启动好的实例白等 10 分钟后超时。
+          # 用登录页 200 作为 Rails 已开始服务的信号；容器提前退出则立即失败。
           for i in $(seq 1 60); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8929/-/health || true)
+            if ! docker ps --format '{{.Names}}' | grep -qx gitlab; then
+              echo "gitlab 容器已退出，提前失败"; docker logs --tail 80 gitlab; exit 1
+            fi
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8929/users/sign_in || true)
             if [ "$code" = "200" ]; then echo ready; exit 0; fi
+            echo "[$i/60] 等待 GitLab 就绪，users/sign_in -> $code"
             sleep 10
           done
-          docker logs --tail 60 gitlab
+          docker logs --tail 80 gitlab
           exit 1
       - name: 签发测试用 Token
         id: token
