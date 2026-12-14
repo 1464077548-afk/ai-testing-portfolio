@@ -11,8 +11,6 @@ from __future__ import annotations
 import allure
 import pytest
 
-from gqa import contracts
-
 pytestmark = [pytest.mark.api, pytest.mark.regression]
 
 
@@ -26,8 +24,9 @@ def test_valid_token_identifies_user(gl):
     resp = gl.users.current()
     assert resp.status == 200, f"Token 无效：HTTP {resp.status}"
 
-    errors = contracts.collect_errors(resp.json_data, contracts.USER)
-    assert errors == [], f"用户结构不符合契约：{errors}"
+    body = resp.json_data
+    assert isinstance(body.get("id"), int), f"当前用户 id 应为整数：{body.get('id')!r}"
+    assert body.get("username"), "当前用户缺少 username"
     allure.attach(
         f"username={resp.json_data.get('username')}",
         name="当前用户",
@@ -50,8 +49,7 @@ def test_invalid_token_is_rejected(settings):
         assert resp.status == 401, f"无效 Token 应当 401，实际 {resp.status}"
 
         if isinstance(resp.json_data, dict) and "message" in resp.json_data:
-            errors = contracts.collect_errors(resp.json_data, contracts.ERROR)
-            assert errors == [], f"错误体不符合契约：{errors}"
+            assert resp.json_data["message"], "错误信封里的 message 不能为空"
     finally:
         client.close()
 

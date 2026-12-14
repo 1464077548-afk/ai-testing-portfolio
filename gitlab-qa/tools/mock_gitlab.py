@@ -40,6 +40,27 @@ _ERROR_RATE = float(os.getenv("MOCK_ERROR_RATE", "0"))
 _TOKEN = os.getenv("MOCK_TOKEN", "mock-token")
 
 
+def _branch(name: str, commit: dict, *, protected: bool = False,
+            default: bool = False) -> dict:
+    """构造官方 API_Entities_Branch 形状的分支对象。
+
+    契约校验读的是官方 OpenAPI：少一个 required 字段就判违约。
+    靶机既然要替代 GitLab，就得把 web_url / can_push 这类字段补齐，
+    否则「靶机红」会被误读成「被测接口坏了」。
+    """
+    return {
+        "name": name,
+        "commit": commit,
+        "merged": False,
+        "protected": protected,
+        "developers_can_push": False,
+        "developers_can_merge": False,
+        "can_push": False,
+        "default": default,
+        "web_url": f"http://localhost/-/tree/{name}",
+    }
+
+
 class State:
     """内存态。每次启动重置，不做持久化——靶机的价值就在于可预期。"""
 
@@ -94,19 +115,31 @@ class State:
         self.next_project_id += 1
         r = rng or random.Random()
         created = "2026-09-01T08:00:00.000Z"
+        slug = name.lower().replace(" ", "-")
         proj = {
             "id": pid,
             "name": name,
-            "path": name.lower().replace(" ", "-"),
-            "path_with_namespace": f"qa-org/{name.lower().replace(' ', '-')}",
+            "name_with_namespace": f"QA Org / {name}",
+            "path": slug,
+            "path_with_namespace": f"qa-org/{slug}",
             "description": "",
             "default_branch": "main",
             # 三分之一公开：匿名可见性是鉴权边界的核心，必须能测
             "visibility": "public" if pid % 3 == 0 else "private",
-            "web_url": f"http://localhost/qa-org/{name}",
+            "web_url": f"http://localhost/qa-org/{slug}",
+            "http_url_to_repo": f"http://localhost/qa-org/{slug}.git",
+            "ssh_url_to_repo": f"git@localhost:qa-org/{slug}.git",
+            "avatar_url": None,
             "created_at": created,
             "last_activity_at": created,
-            "namespace": {"id": 10, "name": "qa-org", "path": "qa-org", "kind": "group"},
+            # 官方 BasicProjectDetails -> NamespaceBasic 要求这 8 个字段。
+            # avatar_url / parent_id 在「没有头像 / 顶级命名空间」时是 null，
+            # 这与真实 GitLab 一致，由契约偏差基线按文档缺陷归类。
+            "namespace": {
+                "id": 10, "name": "qa-org", "path": "qa-org", "kind": "group",
+                "full_path": "qa-org", "parent_id": None,
+                "avatar_url": None, "web_url": "http://localhost/groups/qa-org",
+            },
             "star_count": r.randint(0, 50),
             "forks_count": r.randint(0, 10),
             "open_issues_count": 0,
@@ -121,17 +154,19 @@ class State:
         # 没有初始提交时很多仓库接口会 404（真实 GitLab 的空仓库就是这样），
         # 但「创建时带 README」的项目不该是空仓库，替身必须体现这个差别。
         self.branches[pid] = {
-            "main": {"name": "main", "merged": False, "protected": True,
-                     "default": True, "commit": {"id": "0" * 40, "short_id": "0000000"}},
+            "main": _branch("main", {"id": "0" * 40, "short_id": "0000000"},
+                            protected=True, default=True),
         }
         self.files[(pid, "main", "README.md")] = f"# {name}\n"
-        self.commits[pid] = [self._make_commit(f"Initial commit: {name}")]
+        # 传 pid：_make_commit 会顺手把分支里的内嵌 commit 补成完整实体
+        self.commits[pid] = [self._make_commit(f"Initial commit: {name}", pid)]
         return proj
 
     # ------------------------------------------------------------ 提交
     def _make_commit(self, message: str, pid: int | None = None) -> dict:
         self._commit_seq += 1
         sha = f"{self._commit_seq:040x}"
+        now = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
         commit = {
             "id": sha,
             "short_id": sha[:8],
@@ -139,13 +174,22 @@ class State:
             "message": message,
             "author_name": "QA Bot",
             "author_email": "qa-bot@example.com",
-            "created_at": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()),
+            "authored_date": now,
+            "committer_name": "QA Bot",
+            "committer_email": "qa-bot@example.com",
+            "committed_date": now,
+            "created_at": now,
+            "parent_ids": [],
+            "trailers": {},
+            "extended_trailers": {},
             "web_url": f"http://localhost/-/commit/{sha}",
         }
         if pid is not None:
             self.commits.setdefault(pid, []).insert(0, commit)
             for br in self.branches.get(pid, {}).values():
-                br["commit"] = {"id": sha, "short_id": sha[:8]}
+                # 分支内嵌的 commit 也是官方 API_Entities_Commit，
+                # 只给 id/short_id 会让契约校验报「缺 required 字段」
+                br["commit"] = dict(commit)
         return commit
 
     def create_project(self, payload: dict) -> dict:
@@ -415,8 +459,7 @@ class State:
             if ref not in branches:
                 return None          # 基准不存在 → 400
             src_commit = branches[ref]["commit"]
-            branches[name] = {"name": name, "merged": False, "protected": False,
-                              "default": False, "commit": dict(src_commit)}
+            branches[name] = _branch(name, dict(src_commit))
             # 新分支继承基准分支的文件快照
             for (p, br, path), content in list(self.files.items()):
                 if p == pid and br == ref:
@@ -684,12 +727,16 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/version" and method == "GET":
             return self._send(200, {
                 "version": "17.5.0-ce", "revision": "mock-rev",
-                "kas": {"enabled": False, "version": "17.5.0"},
+                # 官方 API_Entities_Metadata 要求 kas 的四个字段齐全
+                "kas": {"enabled": False, "version": "17.5.0",
+                        "externalUrl": "", "externalK8sProxyUrl": ""},
                 "enterprise": False,
             })
         if path == "/metadata" and method == "GET":
             return self._send(200, {
                 "version": "17.5.0-ce", "revision": "mock-rev",
+                "kas": {"enabled": False, "version": "17.5.0",
+                        "externalUrl": "", "externalK8sProxyUrl": ""},
                 "enterprise": False,
             })
         if path == "/application/settings" and method in ("GET", "PUT"):

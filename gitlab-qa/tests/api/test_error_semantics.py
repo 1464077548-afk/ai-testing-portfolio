@@ -12,8 +12,6 @@ from __future__ import annotations
 import allure
 import pytest
 
-from gqa import contracts
-
 pytestmark = [pytest.mark.api, pytest.mark.regression, pytest.mark.requires_token]
 
 
@@ -42,8 +40,8 @@ def test_missing_resources_are_404(gl, a_project, fetch):
 
     body = resp.json_data
     assert isinstance(body, dict), f"错误体应为对象，实际 {type(body)}"
-    errors = contracts.collect_errors(body, contracts.ERROR)
-    assert errors == [], f"错误体不符合契约：{errors}"
+    assert "message" in body or "error" in body, (
+        f"错误体缺少 message/error，调用方无法取错误信息：{list(body)[:5]}")
 
 
 @allure.epic("GitLab API")

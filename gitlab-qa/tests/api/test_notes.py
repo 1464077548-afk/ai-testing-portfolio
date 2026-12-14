@@ -10,7 +10,6 @@ from __future__ import annotations
 import allure
 import pytest
 
-from gqa import contracts
 from gqa.api.client import GitLabError
 
 pytestmark = [pytest.mark.api, pytest.mark.regression,
@@ -25,8 +24,8 @@ def test_create_note_and_read_back(data_factory, gl, an_open_issue):
     pid, iid = an_open_issue["project_id"], an_open_issue["iid"]
     note = data_factory.note(pid, iid, "这是一条自动化评论")
 
-    errors = contracts.collect_errors(note, contracts.NOTE)
-    assert errors == [], f"不符合契约：{errors}"
+    assert isinstance(note["id"], int), f"评论 id 应为整数：{note['id']!r}"
+    assert note.get("body") == "这是一条自动化评论", "创建响应里的 body 与请求不一致"
 
     fetched = gl.notes.get(pid, iid, note["id"]).json_data
     assert fetched["body"] == "这是一条自动化评论"

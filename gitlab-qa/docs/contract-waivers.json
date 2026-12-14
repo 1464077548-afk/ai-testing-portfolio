@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "spec_gitlab_version": "19.0.1",
+  "spec_sha256": "915563023453b6ab645496921a2af4a0d0f4e82106d005b28721c331b6d6a520",
+  "note": "官方 openapi_v2 由 rake 自动生成，未把可空字段标成联合类型。实测 GitLab 19.0.1 的 /projects 列表：description / avatar_url / readme_url / namespace.parent_id 未填写时返回 null，而官方 schema 分别声明为 string / string / string / integer。这里登记的是「文档缺陷」，不是接口违约。第一层校验始终执行、所有错误完整进 Allure 与覆盖率报告；命中基线只改变归类，任何不在基线内的偏差仍然是 CONTRACT BREACH 并阻断流水线。规则按字段精确匹配，不做「凡 null 都豁免」的宽口径：required 缺失、枚举越界、非 null 的类型漂移一律不豁免。基线文件自身的 sha256 与它绑定的 spec_sha256 都写进 openapi.lock.json，偷偷扩大豁免范围会被 CI 拦下。",
+  "waivers": [
+    {
+      "id": "nullable-project-fields",
+      "reason": "实测 GitLab 19.0.1 GET /projects 列表：description、avatar_url、namespace.parent_id 未填写时返回 null。官方 BasicProjectDetails / NamespaceBasic 把它们写成单一类型。只豁免这三个字段且实际值必须为 null。",
+      "validator": "type",
+      "instance_is_null": true,
+      "schema_type_in": ["string", "integer"],
+      "path_last_segment_in": ["description", "avatar_url", "parent_id", "readme_url"]
+    }
+  ]
+}

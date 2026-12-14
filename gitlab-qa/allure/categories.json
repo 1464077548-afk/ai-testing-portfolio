@@ -1,5 +1,15 @@
 [
   {
+    "name": "契约破坏（官方 Schema 不符 · 高优先级）",
+    "matchedStatuses": ["failed", "broken"],
+    "messageRegex": "(?s).*\\[CONTRACT BREACH\\].*"
+  },
+  {
+    "name": "业务逻辑 bug（结构合规但值不对）",
+    "matchedStatuses": ["failed"],
+    "messageRegex": "(?s).*\\[BUSINESS BUG\\].*"
+  },
+  {
     "name": "被测系统不可用（环境/服务）",
     "matchedStatuses": ["broken"],
     "messageRegex": "(?s).*(ConnectionError|Timeout|ConnectTimeout|Max retries|upstream connect|502|503|504|refused).*"

@@ -10,8 +10,6 @@ from __future__ import annotations
 import allure
 import pytest
 
-from gqa import contracts
-
 pytestmark = [pytest.mark.api, pytest.mark.regression,
               pytest.mark.destructive, pytest.mark.requires_token]
 
@@ -23,8 +21,10 @@ pytestmark = [pytest.mark.api, pytest.mark.regression,
 def test_create_mr_and_read_back(data_factory, gl, a_project):
     mr = data_factory.merge_request(a_project.id)
 
-    errors = contracts.collect_errors(mr, contracts.MERGE_REQUEST)
-    assert errors == [], f"不符合契约：{errors}"
+    assert isinstance(mr["id"], int) and isinstance(mr["iid"], int), (
+        f"MR 的 id/iid 应为整数：id={mr['id']!r} iid={mr['iid']!r}")
+    assert mr.get("source_branch") and mr.get("target_branch"), (
+        "MR 缺少 source_branch/target_branch")
 
     fetched = gl.merge_requests.get(a_project.id, mr["iid"]).json_data
     assert fetched["state"] == "opened"

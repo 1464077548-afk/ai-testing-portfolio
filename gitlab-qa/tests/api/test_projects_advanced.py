@@ -10,7 +10,7 @@ from __future__ import annotations
 import allure
 import pytest
 
-from gqa import contracts
+from gqa.contract import ProjectEntity, parse
 
 pytestmark = [pytest.mark.api, pytest.mark.regression,
               pytest.mark.destructive, pytest.mark.requires_token]
@@ -27,8 +27,8 @@ def test_update_project_description(gl, data_factory):
 
     fetched = gl.projects.get(project["id"]).json_data
     assert fetched["description"] == "由自动化补充的描述"
-    errors = contracts.collect_errors(fetched, contracts.PROJECT)
-    assert errors == [], f"不符合契约：{errors}"
+    ep = parse(ProjectEntity, fetched)
+    assert ep.id == project["id"], f"读回的项目 id 不一致：{ep.id} != {project['id']}"
 
 
 @allure.epic("GitLab API")

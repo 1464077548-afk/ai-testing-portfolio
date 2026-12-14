@@ -18,6 +18,8 @@ from urllib.parse import urlencode
 import requests
 
 from gqa.api.coverage import record_call
+from gqa.contract.coverage import record_call as record_contract_call
+from gqa.contract.spec import get_spec
 
 
 @dataclass
@@ -129,8 +131,14 @@ class GitLabClient:
 
         # 覆盖率埋点。放在重试循环外：重试是同一条端点的多次尝试，
         # 算多次调用会把「某个接口很慢」伪装成「覆盖得很好」。
+        #
+        # 两套口径分开登记：record_call 用手工 catalog 统计「调过哪些接口」，
+        # record_contract_call 用官方 OpenAPI 统计「官方端点被调用过没有」。
+        # 是否完成第一层契约基准校验由 gqa.contract.layers 单独记录，
+        # 调用过 ≠ 校验过，混在一起会让覆盖率替「没写断言」背书。
         try:
             record_call(method.upper(), path)
+            record_contract_call(method.upper(), path, get_spec())
         except Exception:  # noqa: BLE001  统计不该让请求失败
             pass
 

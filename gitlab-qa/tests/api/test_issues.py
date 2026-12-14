@@ -9,8 +9,7 @@ from __future__ import annotations
 import allure
 import pytest
 
-from gqa import contracts
-from gqa.models import Issue
+from gqa.contract import IssueEntity, parse
 
 pytestmark = [pytest.mark.api, pytest.mark.regression,
               pytest.mark.destructive, pytest.mark.requires_token]
@@ -23,10 +22,7 @@ pytestmark = [pytest.mark.api, pytest.mark.regression,
 def test_create_issue(data_factory, a_project, gl):
     with allure.step(f"在项目 {a_project.id} 下创建议题"):
         raw = data_factory.issue(a_project.id, description="自动化创建的议题")
-        issue = Issue.model_validate(raw)
-
-    with allure.step("校验结构"):
-        assert contracts.collect_errors(raw, contracts.ISSUE) == []
+        issue = parse(IssueEntity, raw)
 
     with allure.step("新议题默认处于 opened 状态"):
         assert issue.is_open, f"新议题状态应为 opened，实际 {issue.state}"

@@ -14,7 +14,7 @@ import time
 import allure
 import pytest
 
-from gqa import contracts
+from gqa.contract import ProjectEntity, VersionEntity, parse
 
 pytestmark = [pytest.mark.smoke, pytest.mark.api]
 
@@ -57,8 +57,8 @@ def test_version_endpoint_responds(anon_client):
     assert resp.status != 0, "连接失败，服务不可达"
 
     if resp.status == 200:
-        errors = contracts.collect_errors(resp.json_data, contracts.VERSION)
-        assert errors == [], f"版本响应不符合契约：{errors}"
+        v = parse(VersionEntity, resp.json_data)
+        assert v.major >= 1, f"主版本号应为正整数：{v.version!r}"
         allure.attach(
             f"version={resp.json_data['version']}\nrevision={resp.json_data['revision']}",
             name="版本信息",
@@ -81,8 +81,8 @@ def test_public_projects_list(anon_client):
     assert isinstance(items, list), f"预期列表，实际 {type(items)}"
 
     if items:
-        errors = contracts.collect_errors(items[0], contracts.PROJECT)
-        assert errors == [], f"项目结构不符合契约：{errors}"
+        ep = parse(ProjectEntity, items[0])
+        assert ep.url_path, "项目应有可访问的 url_path"
         allure.attach(
             "\n".join(f"- {p.get('path_with_namespace') or p.get('name')}" for p in items[:5]),
             name="可见项目",

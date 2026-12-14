@@ -20,9 +20,9 @@ from urllib.parse import unquote, urlparse
 from gqa.api.catalog import CATALOG, Endpoint
 
 # 40 位 hex：commit sha
-_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+_SHA_RE = re.compile(r"^[0-9a-f]{40}$")  #恰好 40 个小写 0-9 /a-f  ❌ 示例：少于 40 位、带大写、中间有横线、前后有空格
 # 8 位短 sha
-_SHORT_SHA_RE = re.compile(r"^[0-9a-f]{7,12}$")
+_SHORT_SHA_RE = re.compile(r"^[0-9a-f]{7,12}$") #### Git 短 commit SHA 规则：**7～12 位小写十六进制**
 # UUID
 _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
@@ -33,20 +33,29 @@ def normalize_path(path: str) -> str:
     URL 编码过的 namespace（qa-org%2Fproj）必须整段认成 {path}：
     它是「按完整路径访问」这条独立语义，和按 id 访问不是一回事，
     混在一起算会让覆盖率虚高。
+    典型场景：抓日志里真实请求路径 `/api/v4/labels/123` → 归一化成 `/labels/{id}`，然后匹配到 `Endpoint("GET", "/labels/{id}", ...)`，统计接口调用覆盖率。
+    - 输入：`/api/v4/labels/123` → 输出：`/labels/{id}`
+- 输入：`/api/v4/projects/qa-org%2Fdemo-proj` → `qa-org%2Fdemo-proj` 解码后带 `/` → 输出：`/projects/{path}`
+- 输入：`/api/v4/blobs/a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2` → `/blobs/{sha}`
+- 输入：`/api/v4/users/550e8400-e29b-41d4-a716-446655440000` → `/users/{uuid}`
     """
     if "://" in path:
-        path = urlparse(path).path
+        path = urlparse(path).path ##果传的是完整 url（`https://gitlab.test/api/v4/labels/123`），提取出 `/api/v4/labels/123` 路径部分，丢掉域名、协议。
     # 去掉 /api/v4 前缀：目录里存的是端点相对路径
-    path = re.sub(r"^/api/v\d+", "", path)
+    path = re.sub(r"^/api/v\d+", "", path) 
     path = path.split("?")[0]
-    path = path.rstrip("/") or "/"
+    path = path.rstrip("/") or "/"  # 去掉尾部斜杠，确保路径以斜杠开头。
+    #- 如果 `rstrip` 之后得到非空字符串 → 用本身
+    #- 如果 `rstrip` 之后得到空字符串（原路径就是 `/`）→ 变成 `"/"`
 
     segs: list[str] = []
     for seg in path.split("/"):
         if not seg:
             segs.append("")
             continue
-        decoded = unquote(seg)
+        decoded = unquote(seg)   #**URL 解码**，把 URL 编码后的字符串还原成原始字符。
+        # URL 里一些特殊字符不能直接放路径，会被百分号编码：`%` + 两位十六进制。
+        # 最典型就是：`%2F` = `/`
         if "%2F" in seg.upper() or "/" in decoded:
             segs.append("{path}")
         elif seg.isdigit():
@@ -70,17 +79,37 @@ _LITERAL_PLACEHOLDERS = {"{id}", "{path}", "{sha}", "{uuid}"}
 def _template_regex(template: str) -> re.Pattern[str]:
     """目录模板 → 正则。"""
     parts = re.split(r"(\{[^}]+\})", template)
+    
+    """
+    #parts = re.split(r"(\{[^}]+\})", "/projects/{id}/repository/commits/{sha}")
+    得到：
+    [
+    "/projects/",
+    "{id}",
+    "/repository/commits/",
+    "{sha}",
+    ""
+]
+    """
     out = ""
     for part in parts:
         if part.startswith("{") and part.endswith("}"):
             if part in _LITERAL_PLACEHOLDERS:
                 out += re.escape(part)
+                """
+                `part = "{id}"` ✅ 在 `_LITERAL_PLACEHOLDERS`
+                    → `re.escape("{id}")` → `\{id\}`
+                    `out = "/projects/\{id\}"`
+                """
             else:
                 # 分支名、文件名、标签名保持原值，按任意一段匹配
                 out += r"[^/]+"
         else:
             out += re.escape(part)
     return re.compile(f"^{out}$")
+    """
+    `out = "^/projects/\{id\}/repository/commits/\{sha\}$"`
+    """
 
 
 # 分母只取「当前版本还可达」的端点。已移除的（removed_in 非空）不参与匹配，
@@ -93,12 +122,12 @@ class Coverage:
     """一次会话内累积的端点命中情况。"""
 
     def __init__(self) -> None:
-        self._lock = threading.RLock()
-        self.hits: dict[str, int] = {}
-        self.unknown: dict[str, int] = {}
+        self._lock = threading.RLock() #**可重入锁 RLock**（对比普通 Lock：同一个线程可以多次 `with self._lock` 而不死锁，适合多层函数都要上锁的场景）
+        self.hits: dict[str, int] = {}  #`{ep.key: 调用次数}`，已经匹配上登记接口的计数
+        self.unknown: dict[str, int] = {}  #`{请求描述: 调用次数}`，没有匹配到登记接口的计数
         self._regex: list[tuple[Endpoint, re.Pattern[str]]] = [
             (ep, _template_regex(ep.template)) for ep in ACTIVE
-        ]
+        ]  #初始化一次性预编译，`ACTIVE` 是启用的接口清单（你的 CATALOG 子集），每个端点提前生成路由正则，**避免每次 record 时重复编译正则，提升性能**
 
     # ------------------------------------------------------------ 采集
     def record(self, method: str, path: str) -> str | None:
@@ -226,8 +255,8 @@ class Coverage:
         return "\n".join(lines)
 
 
-_COVERAGE = Coverage()
-
+_COVERAGE = Coverage()   # 模块加载的时候，**一次性创建唯一的 Coverage 实例（单例）**。
+#注意：因为内部已经用了 `RLock`，多线程调用 `record_call` 是安全的。
 
 def record_call(method: str, path: str) -> str | None:
     """供 client 埋点。"""
@@ -235,4 +264,16 @@ def record_call(method: str, path: str) -> str | None:
 
 
 def current() -> Coverage:
-    return _COVERAGE
+    return _COVERAGE   #对外获取这个全局采集器实例：
+"""
+模块初始化 → _COVERAGE = Coverage() （预编译全部正则）
+GitLabClient 请求完成 → record_call(method, path)
+    → _COVERAGE.record()
+        → normalize_path()
+        → 遍历 _regex 匹配路由
+        → 更新 hits / unknown
+session 结束钩子：
+    cov = current()
+    拿到 cov.rate / cov.missing_endpoints() 输出报告
+xdist: 每个worker各自的 _COVERAGE 采集，跑完把 hits+unknown 传给主进程 merge
+"""

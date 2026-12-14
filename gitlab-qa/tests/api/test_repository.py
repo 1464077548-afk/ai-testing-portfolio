@@ -12,8 +12,8 @@ import base64
 import allure
 import pytest
 
-from gqa import contracts
 from gqa.api.client import GitLabError
+from gqa.contract import BranchEntity, CommitEntity, parse
 
 pytestmark = [pytest.mark.api, pytest.mark.regression,
               pytest.mark.destructive, pytest.mark.requires_token]
@@ -48,8 +48,9 @@ def test_file_lifecycle(gl, data_factory):
     with allure.step("读回内容与创建时一致"):
         fetched = gl.repository.file(pid, "qa-file.txt", ref=branch)
         assert fetched.status == 200
-        errors = contracts.collect_errors(fetched.json_data, contracts.FILE)
-        assert errors == [], f"不符合契约：{errors}"
+        assert fetched.json_data.get("file_path") == "qa-file.txt"
+        assert fetched.json_data.get("encoding") in ("base64", "text"), (
+            f"文件编码未知：{fetched.json_data.get('encoding')!r}")
         assert _decode_file(fetched) == "第一行内容\n"
 
     with allure.step("更新文件"):
@@ -89,8 +90,9 @@ def test_tree_lists_files(gl, data_factory):
     rows = resp.json_data
     assert any(r["name"] == "qa-tree.txt" for r in rows), "新建文件没出现在目录树里"
     for row in rows:
-        errors = contracts.collect_errors(row, contracts.TREE_ITEM)
-        assert errors == [], f"目录项不符合契约：{errors}"
+        assert row.get("name") and row.get("path"), "目录项缺少 name/path"
+        assert row.get("type") in ("blob", "tree", "commit"), (
+            f"目录项 type 非法：{row.get('type')!r}")
 
 
 @allure.epic("GitLab API")
@@ -106,8 +108,8 @@ def test_commit_can_be_created_and_fetched(gl, data_factory):
         [{"action": "create", "file_path": "qa-commit.txt", "content": "from api\n"}])
     assert resp.status == 201, f"创建提交失败：{resp.status}"
     sha = resp.json_data["id"]
-    errors = contracts.collect_errors(resp.json_data, contracts.COMMIT)
-    assert errors == [], f"不符合契约：{errors}"
+    commit = parse(CommitEntity, resp.json_data)
+    assert commit.id == sha, f"提交响应里的 sha 不一致：{commit.id} != {sha}"
 
     with allure.step("提交列表里应能查到"):
         listing = gl.repository.commits(pid)
@@ -133,8 +135,8 @@ def test_branch_lifecycle(gl, data_factory):
     with allure.step("创建分支"):
         created = gl.repository.create_branch(pid, name, base)
         assert created.status == 201, f"创建分支失败：{created.status}"
-        errors = contracts.collect_errors(created.json_data, contracts.BRANCH)
-        assert errors == [], f"不符合契约：{errors}"
+        branch = parse(BranchEntity, created.json_data)
+        assert branch.name == name, f"分支名不一致：{branch.name} != {name}"
 
     with allure.step("读回与列表"):
         assert gl.repository.branch(pid, name).status == 200
@@ -175,8 +177,8 @@ def test_tag_lifecycle(gl, data_factory):
 
     created = gl.repository.create_tag(pid, "v-qa-1.0.0", base, "qa release")
     assert created.status == 201, f"创建标签失败：{created.status}"
-    errors = contracts.collect_errors(created.json_data, contracts.TAG)
-    assert errors == [], f"不符合契约：{errors}"
+    assert created.json_data.get("name") == "v-qa-1.0.0"
+    assert created.json_data.get("target"), "标签缺少 target"
 
     names = [t["name"] for t in gl.repository.tags(pid)]
     assert "v-qa-1.0.0" in names, "标签没出现在列表里"

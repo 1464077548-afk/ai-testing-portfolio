@@ -14,7 +14,7 @@ from __future__ import annotations
 import allure
 import pytest
 
-from gqa import contracts
+from gqa.contract import VersionEntity, parse
 
 pytestmark = [pytest.mark.api, pytest.mark.regression]
 
@@ -26,13 +26,12 @@ pytestmark = [pytest.mark.api, pytest.mark.regression]
 def test_version_and_metadata(gl):
     version = gl.system.version()
     assert version.status == 200
-    errors = contracts.collect_errors(version.json_data, contracts.VERSION)
-    assert errors == [], f"不符合契约：{errors}"
+    v = parse(VersionEntity, version.json_data)
+    assert v.major >= 1, f"主版本号应为正整数：{v.version!r}"
 
     metadata = gl.system.metadata()
     assert metadata.status == 200
-    errors = contracts.collect_errors(metadata.json_data, contracts.VERSION)
-    assert errors == [], f"不符合契约：{errors}"
+    parse(VersionEntity, metadata.json_data)
 
     with allure.step("两处版本号应一致"):
         assert version.json_data["version"] == metadata.json_data["version"], (

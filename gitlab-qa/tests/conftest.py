@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import pytest
 
+from gqa.contract import ProjectEntity
 from gqa.data.case_loader import load_case_file
-from gqa.models import Project
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
@@ -38,14 +38,14 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
 
 
 @pytest.fixture
-def a_project(data_factory) -> Project:
+def a_project(data_factory) -> ProjectEntity:
     """一个已创建、用完即删的项目。"""
     data = data_factory.project()
-    return Project.model_validate(data)
+    return ProjectEntity.model_validate(data)
 
 
 @pytest.fixture
-def an_open_issue(data_factory, a_project: Project) -> dict:
+def an_open_issue(data_factory, a_project: ProjectEntity) -> dict:
     return data_factory.issue(a_project.id, description="由自动化创建")
 
 
@@ -124,4 +124,3 @@ def perf_thresholds(settings):
         # 环境体检预算：0 表示按 P95 阈值的一半算
         "env_p50_ms": settings.perf_env_p50_ms,
     }
-

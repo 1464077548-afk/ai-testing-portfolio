@@ -22,6 +22,8 @@ from gqa.allure_meta import write_properties
 from gqa.api.client import GitLabClient
 from gqa.api.coverage import current as current_coverage
 from gqa.api.resources import GitLab
+from gqa.contract.coverage import current as current_contract_coverage
+from gqa.contract.spec import get_spec, load_lock
 from gqa.data.factory import DataFactory
 from gqa.flake.quarantine import Quarantine
 from gqa.settings import Settings
@@ -37,6 +39,10 @@ COVERAGE_DIR = PROJECT_ROOT / "artifacts" / "coverage"
 # 本轮所有「重试过才通过」的记录。session 结束统一落盘，
 # 让重试这件事可审计——悄悄重试等于把抖动藏起来。
 _RERUNS: list[dict] = []
+
+# 上一条用例结束时已完成的契约基准校验次数。用于判断「本条用例有没有
+# 触发过校验」，从而只在相关用例上挂覆盖率快照，而不是给每条用例都挂一份。
+_LAST_CONTRACT_CHECKS = 0
 
 
 # ==========================================================================
@@ -107,6 +113,15 @@ def pytest_configure(config: pytest.Config) -> None:
         "Perf.P95Threshold": f"{s.perf_p95_ms} ms",
         "Python": f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
     }
+    # 契约版本锁信息进 Allure 首页：报告里能直接看出这一轮是拿哪版
+    # 官方规范校验的，避免「19.0.1 的契约测了 17.5 的实例」没人发现。
+    try:
+        _lock = load_lock()
+        props["Contract.GitLabVersion"] = str(_lock.get("gitlab_version", "unknown"))
+        props["Contract.SourceRef"] = str(_lock.get("source_ref", "unknown"))
+        props["Contract.SpecSha256"] = str(_lock.get("sha256", ""))[:16]
+    except (OSError, ValueError):
+        props["Contract.GitLabVersion"] = "未锁定"
     # --alluredir 是 allure-pytest 的选项（dest=allure_report_dir），
     # --allure-dir 是我们自己加的。两个不是一回事，必须以实际使用的为准，
     # 否则环境信息会写到另一个目录，报告里就看不到。
@@ -369,9 +384,59 @@ def pytest_runtest_makereport(item: pytest.Item, call):
     if report.failed:
         _capture_failure_evidence(item)
 
+    # 本条用例触发过契约基准校验 → 挂一份覆盖率快照到 Allure。
+    # 用累计次数判断，而不是给每条用例都挂：报告里只有相关用例能看到它，
+    # 翻报告时这才是有效信息而不是噪音。
+    global _LAST_CONTRACT_CHECKS
+    ccov = current_contract_coverage()
+    checks = sum(ccov.validated.values()) + sum(ccov.breached.values())
+    if checks > _LAST_CONTRACT_CHECKS:
+        _LAST_CONTRACT_CHECKS = checks
+        _attach_text(_contract_snapshot_text(), "契约覆盖率快照")
 
-def _write_coverage() -> None:
-    """落盘接口覆盖率。
+
+def _contract_snapshot_text() -> str:
+    """挂到单条用例上的契约覆盖率快照（Allure 附件）。"""
+    ccov = current_contract_coverage()
+    report = ccov.report(get_spec())
+    lines = ccov.summary_lines(report)
+    checked = sorted(set(report["raw"]["validated"]) | set(report["raw"]["breached"]))
+    lines.append("")
+    lines.append("本轮已做基准校验：" + ("、".join(checked[:8]) or "（无）"))
+    if report["breached"]:
+        lines.append("契约破坏：" + "、".join(report["breached"][:8]))
+    return "\n".join(lines)
+
+
+def _append_allure_environment(config: pytest.Config, extra: dict[str, str]) -> None:
+    """把契约覆盖率写进 Allure 首页 Environment 区块。
+
+    直接覆盖会丢掉 pytest_configure 写的环境信息，所以先读回再合并。
+    properties 按 ISO-8859-1 存，走 allure_meta 的转义/还原函数。
+    """
+    try:
+        from gqa.allure_meta import unescape_properties
+
+        outdir = Path(
+            config.getoption("allure_report_dir", default=None)
+            or config.getoption("--allure-dir")
+            or ALLURE_DIR
+        )
+        path = outdir / "environment.properties"
+        props: dict[str, str] = {}
+        if path.is_file():
+            for line in path.read_text(encoding="ascii").splitlines():
+                if "=" in line:
+                    k, v = line.split("=", 1)
+                    props[unescape_properties(k)] = unescape_properties(v)
+        props.update(extra)
+        write_properties(path, props)
+    except Exception:  # noqa: BLE001  报告属性不该拖垮整轮结果
+        pass
+
+
+def _write_coverage(config: pytest.Config) -> None:
+    """落盘两套覆盖率：接口调用覆盖率 + 官方契约覆盖率。
 
     并行时每个 worker 各写一份分片，主进程汇总后再出总表。
     少了汇总这一步，-n 4 跑出来的覆盖率会只有真实值的四分之一左右，
@@ -380,6 +445,7 @@ def _write_coverage() -> None:
     import os
 
     cov = current_coverage()
+    ccov = current_contract_coverage()
     COVERAGE_DIR.mkdir(parents=True, exist_ok=True)
 
     # 批次号：只并、只删**本轮**的分片（见 pytest_configure 里的注释）
@@ -388,6 +454,8 @@ def _write_coverage() -> None:
     if worker:
         (COVERAGE_DIR / f"api_coverage-{run_id}-{worker}.json").write_text(
             json.dumps(cov.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
+        (COVERAGE_DIR / f"contract_coverage-{run_id}-{worker}.json").write_text(
+            json.dumps(ccov.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
         return
 
     shards = sorted(COVERAGE_DIR.glob(f"api_coverage-{run_id}-*.json"))
@@ -416,6 +484,39 @@ def _write_coverage() -> None:
         print(f"[coverage] {line}")
     print(f"[coverage] 明细：{COVERAGE_DIR / 'api_coverage.md'}")
 
+    # ---- 官方契约覆盖率 ----
+    cshards = sorted(COVERAGE_DIR.glob(f"contract_coverage-{run_id}-*.json"))
+    for part in cshards:
+        try:
+            ccov.merge(json.loads(part.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            continue
+        try:
+            part.unlink()
+        except (OSError, SystemExit):
+            pass
+    if cshards:
+        print(f"[contract] 合并 {len(cshards)} 个 worker 契约覆盖率分片（批次 {run_id}）")
+
+    spec = get_spec()
+    report = ccov.report(spec)
+    (COVERAGE_DIR / "contract_coverage.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    (COVERAGE_DIR / "contract_coverage.md").write_text(
+        ccov.markdown(report, spec), encoding="utf-8")
+    for line in ccov.summary_lines(report):
+        print(f"[contract] {line}")
+    print(f"[contract] 明细：{COVERAGE_DIR / 'contract_coverage.md'}")
+
+    _append_allure_environment(config, {
+        "Contract.Coverage": f"{report['coverage_rate']:.1%}",
+        "Contract.Validated":
+            f"{report['validated_endpoints']}/{report['total_contractable_endpoints']}",
+        "Contract.Called":
+            f"{report['called_endpoints']}/{report['total_contractable_endpoints']}",
+        "Contract.Breached": str(report["breached_endpoints"]),
+    })
+
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus) -> None:
     """把本轮的重试记录追加到 artifacts/flake/reruns.jsonl。
@@ -423,7 +524,7 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus) -> None:
     用追加而不是覆盖：抖动是趋势问题，单次记录看不出
     "这条用例本周已经靠重试混过去 6 次了"。
     """
-    _write_coverage()
+    _write_coverage(session.config)
 
     if not _RERUNS:
         return

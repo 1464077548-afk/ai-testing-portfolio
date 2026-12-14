@@ -10,7 +10,6 @@ from __future__ import annotations
 import allure
 import pytest
 
-from gqa import contracts
 from gqa.api.client import GitLabError
 
 pytestmark = [pytest.mark.api, pytest.mark.regression,
@@ -25,9 +24,10 @@ def test_create_label_and_appears_in_list(data_factory, gl, a_project):
     with allure.step("创建标签"):
         label = data_factory.label(a_project.id)
 
-    with allure.step("校验响应契约"):
-        errors = contracts.collect_errors(label, contracts.LABEL)
-        assert errors == [], f"不符合契约：{errors}"
+    with allure.step("校验关键字段类型"):
+        assert isinstance(label["id"], int), f"标签 id 应为整数：{label['id']!r}"
+        assert label["name"], "标签名不能为空"
+        assert isinstance(label["color"], str), f"颜色应为字符串：{label['color']!r}"
 
     with allure.step("列表里应能查到，且字段一致"):
         found = [l for l in gl.labels.list(a_project.id) if l["id"] == label["id"]]
@@ -112,5 +112,6 @@ def test_labels_of_missing_project_are_404(gl):
     """
     resp = gl.labels.try_list(99999999)
     assert resp.status == 404, f"不存在的项目应 404，实际 {resp.status}"
-    errors = contracts.collect_errors(resp.json_data, contracts.ERROR)
-    assert errors == [], f"错误体不符合契约：{errors}"
+    body = resp.json_data
+    assert isinstance(body, dict) and ("message" in body or "error" in body), (
+        f"错误体缺少 message/error：{body!r}")

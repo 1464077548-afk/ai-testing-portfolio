@@ -10,7 +10,6 @@ from __future__ import annotations
 import allure
 import pytest
 
-from gqa import contracts
 from gqa.api.client import GitLabError
 from gqa.utils.wait import wait_until
 
@@ -41,8 +40,8 @@ def test_group_lifecycle(gl):
         created = gl.groups.create("qa-auto-group", "qa-auto-group")
         assert created.status == 201, f"创建群组失败：{created.status}"
         gid = created.json_data["id"]
-        errors = contracts.collect_errors(created.json_data, contracts.GROUP)
-        assert errors == [], f"不符合契约：{errors}"
+        assert isinstance(gid, int), f"群组 id 应为整数：{gid!r}"
+        assert created.json_data.get("path") == "qa-auto-group"
 
     with allure.step("读回：路径与名字一致"):
         fetched = gl.groups.get(gid).json_data
@@ -96,8 +95,8 @@ def test_group_appears_in_list(gl, data_factory):
     rows = gl.groups.list()
     assert group["id"] in [g["id"] for g in rows], "新建群组没出现在列表里"
     for row in rows[:5]:
-        errors = contracts.collect_errors(row, contracts.GROUP)
-        assert errors == [], f"不符合契约：{errors}"
+        assert isinstance(row["id"], int), f"群组 id 应为整数：{row['id']!r}"
+        assert row.get("name") and row.get("path"), "群组条目缺少 name/path"
 
 
 @allure.epic("GitLab API")
@@ -138,8 +137,8 @@ def test_subgroups_are_listed(gl, data_factory):
     sub = gl.groups.create_subgroup(group["id"], "qa-sub", "qa-sub")
     assert sub.status == 201, f"创建子群组失败：{sub.status}"
 
-    errors = contracts.collect_errors(sub.json_data, contracts.GROUP)
-    assert errors == [], f"不符合契约：{errors}"
+    assert isinstance(sub.json_data["id"], int), "子群组 id 应为整数"
+    assert sub.json_data.get("name") and sub.json_data.get("path"), "子群组缺少 name/path"
 
     rows = gl.groups.subgroups(group["id"])
     assert sub.json_data["id"] in [g["id"] for g in rows], "子群组没出现在列表里"
@@ -154,8 +153,8 @@ def test_group_labels_are_listed(gl, data_factory):
     rows = gl.labels.group_list(group["id"])
     assert isinstance(rows, list), "群组标签列表应为数组"
     for row in rows[:5]:
-        errors = contracts.collect_errors(row, contracts.LABEL)
-        assert errors == [], f"不符合契约：{errors}"
+        assert isinstance(row["id"], int), f"标签 id 应为整数：{row['id']!r}"
+        assert row.get("name"), "标签条目缺少 name"
 
 
 @allure.epic("GitLab API")

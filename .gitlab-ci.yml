@@ -94,6 +94,9 @@ unit:
   stage: check
   timeout: 10 minutes
   script:
+    # 契约文件是流水线基准：哈希 / 规范指纹 / 绑定版本任一不符直接红。
+    # 官方 OpenAPI 已是框架里唯一的 Schema 来源，这条门禁不能少。
+    - python tools/contract_lock.py --verify --expect-version 19.0.1
     - python -m pytest tests/unit -q --alluredir=$ALLURE_RESULTS
   artifacts:
     when: always

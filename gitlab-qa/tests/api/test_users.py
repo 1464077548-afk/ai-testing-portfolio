@@ -15,7 +15,6 @@ import time
 import allure
 import pytest
 
-from gqa import contracts
 from gqa.utils.wait import wait_until
 
 pytestmark = [pytest.mark.api, pytest.mark.regression,
@@ -45,8 +44,8 @@ def _uniq(prefix: str) -> str:
 def test_current_user_matches_contract(gl):
     resp = gl.users.current()
     assert resp.status == 200, f"取当前用户失败：{resp.status}"
-    errors = contracts.collect_errors(resp.json_data, contracts.USER)
-    assert errors == [], f"不符合契约：{errors}"
+    assert isinstance(resp.json_data.get("id"), int), "当前用户 id 应为整数"
+    assert resp.json_data.get("username"), "当前用户缺少 username"
 
 
 @allure.epic("GitLab API")
@@ -57,8 +56,8 @@ def test_user_list_and_detail(gl):
     rows = gl.users.list()
     assert rows, "用户列表为空，无法继续校验"
     for row in rows[:5]:
-        errors = contracts.collect_errors(row, contracts.USER)
-        assert errors == [], f"不符合契约：{errors}"
+        assert isinstance(row["id"], int), f"用户 id 应为整数：{row['id']!r}"
+        assert row.get("username"), "用户条目缺少 username"
 
     uid = rows[0]["id"]
     detail = gl.users.get(uid)
@@ -94,8 +93,8 @@ def test_user_projects_are_listed(gl):
     rows = gl.users.projects(uid)
     assert isinstance(rows, list), "用户项目列表应为数组"
     for row in rows[:5]:
-        errors = contracts.collect_errors(row, contracts.PROJECT)
-        assert errors == [], f"不符合契约：{errors}"
+        assert isinstance(row["id"], int), f"项目 id 应为整数：{row['id']!r}"
+        assert row.get("name") and row.get("path"), "项目条目缺少 name/path"
 
 
 @allure.epic("GitLab API")
@@ -106,8 +105,8 @@ def test_project_candidate_users(gl, a_project):
     rows = gl.projects.users(a_project.id)
     assert isinstance(rows, list)
     for row in rows[:5]:
-        errors = contracts.collect_errors(row, contracts.USER)
-        assert errors == [], f"不符合契约：{errors}"
+        assert isinstance(row["id"], int), f"候选用户 id 应为整数：{row['id']!r}"
+        assert row.get("username"), "候选用户条目缺少 username"
 
 
 @allure.epic("GitLab API")

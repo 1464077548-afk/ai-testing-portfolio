@@ -1,0 +1,16 @@
+{
+  "spec_file": "docs/gitlab-openapi.json",
+  "source_url": "https://gitlab.com/api/v4/projects/gitlab-org%2Fgitlab/repository/files/doc%2Fapi%2Fopenapi%2Fopenapi_v2.yaml/raw?ref=v19.0.1-ee",
+  "source_ref": "v19.0.1-ee",
+  "gitlab_version": "19.0.1",
+  "sha256": "915563023453b6ab645496921a2af4a0d0f4e82106d005b28721c331b6d6a520",
+  "path_count": 875,
+  "operation_count": 1125,
+  "definition_count": 682,
+  "contractable_operations": 762,
+  "api_version": "v4",
+  "swagger": "2.0",
+  "source_yaml": "docs/openapi_v2_19.0.1.yaml",
+  "source_yaml_sha256": "d1f4baaad0275537eaed7819c91f5102eaa5d8cccea50dc399df71795530bc00",
+  "waivers_sha256": "2ce5682a1f4041c4ac4ab1c2df28bb9e06fcb4e1558977d3f5d772bd56420dbe"
+}

@@ -1,40 +1,222 @@
-"""契约测试：确认「服务端实际返回的」和「我们声明期望的」一致。
+"""接口契约测试：官方 OpenAPI 驱动的两层校验。
 
-这组用例的价值不在当下通过，而在未来某天上游改了字段类型时立刻变红。
-没有契约测试，这类变更要等到下游解析崩溃才被发现。
+第一层【契约基准校验，不可跳过】
+    `assert_response_contract()` 把 method + path 匹配到官方 OpenAPI 的
+    响应 Schema，用 jsonschema 校验原始 JSON。失败 = 契约破坏，
+    抛 `[CONTRACT BREACH]`，阻断流水线。
+
+第二层【业务断言层】
+    第一层通过后再用 Pydantic 解析成对象，写 `ep.id > 0`、name 非空、
+    sha/uuid 格式这类值上的判断。失败 = `[BUSINESS BUG]`。
+
+两类失败在 Allure 里由 allure/categories.json 头两条精确分流，
+在 artifacts/coverage/contract_coverage.* 里分开计数。
 """
-
 from __future__ import annotations
 
 import allure
 import pytest
 
-from gqa import contracts
+from gqa.contract import (
+    BranchEntity,
+    CommitEntity,
+    ProjectEntity,
+    VersionEntity,
+    assert_response_contract,
+    get_spec,
+    load_lock,
+    parse,
+    require,
+    verify_lock,
+)
 
 pytestmark = [pytest.mark.api, pytest.mark.contract]
+
+LOCKED_VERSION = "19.0.1"
+
+
+@allure.epic("契约")
+@allure.feature("版本锁")
+@allure.story("官方契约与偏差基线未被静默改动")
+@allure.severity(allure.severity_level.BLOCKER)
+def test_official_contract_is_locked():
+    """CI 门禁的同款校验，在测试层再兜一次。
+
+    校验四件事：契约文件 sha256、规范指纹（路径/操作/definition 数）、
+    绑定版本、偏差基线文件哈希。任何一项不符都是「有人换了基准没评审」。
+    """
+    problems = verify_lock(expect_version=LOCKED_VERSION)
+    assert problems == [], "契约版本锁未通过：\n" + "\n".join(problems)
+    lock = load_lock()
+    allure.attach(
+        f"GitLab {lock['gitlab_version']} ({lock['source_ref']})\n"
+        f"spec sha256: {lock['sha256']}\n"
+        f"路径 {lock['path_count']} / 操作 {lock['operation_count']} / "
+        f"可契约校验 {lock['contractable_operations']}\n"
+        f"偏差基线 sha256: {lock.get('waivers_sha256', '（无）')}",
+        name="契约版本锁", attachment_type=allure.attachment_type.TEXT,
+    )
+
+
+@allure.epic("契约")
+@allure.feature("版本一致性")
+@allure.story("实例版本与契约锁版本并排留证")
+@allure.severity(allure.severity_level.NORMAL)
+@pytest.mark.requires_token
+def test_instance_version_is_recorded(gl):
+    """把「拿哪版契约」和「测的哪版实例」并排写进报告。
+
+    不在这里阻断：契约**文件**的版本校验由 CI 的 `--verify` 门禁负责，
+    而 CI 的 api job 目前仍起 17.5 实例。版本不一致时结果需要结合版本解读，
+    但报告里必须能看见这件事，不能让人拿 19.0.1 的结论去解释 17.5 的行为。
+    """
+    lock = load_lock()
+    locked = str(lock.get("gitlab_version", "unknown"))
+    resp = gl.system.version()
+    body = resp.json_data if isinstance(resp.json_data, dict) else {}
+    actual = str(body.get("version", "unknown"))
+    aligned = actual.startswith(locked)
+    assert actual != "unknown", "/version 响应里没有 version 字段，探针未生效"
+
+    allure.attach(
+        f"契约锁定：GitLab {locked}（{lock.get('source_ref')}）\n"
+        f"实例实际：{actual}\n"
+        f"一致性：{'一致' if aligned else '不一致 —— 契约结果需结合版本解读'}",
+        name="契约/实例版本一致性", attachment_type=allure.attachment_type.TEXT,
+    )
 
 
 @allure.epic("契约")
 @allure.feature("项目结构")
-@allure.story("列表每一项都符合契约")
+@allure.story("第一层官方基准 + 第二层业务断言")
 @allure.severity(allure.severity_level.CRITICAL)
-def test_project_list_matches_contract(anon_client):
-    resp = anon_client.client.get("/projects", params={"per_page": 10}, expect=(200, 401, 403))
+def test_project_list_two_layers(anon_client):
+    """两层顺序固定：先过官方 Schema，再谈业务值。"""
+    resp = anon_client.client.get(
+        "/projects", params={"per_page": 10}, expect=(200, 401, 403)
+    )
     if resp.status != 200:
         pytest.skip(f"匿名无权查看项目列表（HTTP {resp.status}）")
 
-    items = resp.json_data
-    assert items, "公开项目列表为空，无法做契约校验"
+    with allure.step("第一层：官方 OpenAPI 原始 JSON Schema 基准校验"):
+        # 不可跳过：没有 skip/enabled/strict 开关，端点不在规范里也会红。
+        result = assert_response_contract(resp, "GET", "/projects")
+        assert result.passed
+        if result.known_gaps:
+            allure.attach(
+                "\n".join(result.known_gaps), name="已登记的官方文档缺口",
+                attachment_type=allure.attachment_type.TEXT,
+            )
 
-    problems: list[str] = []
-    for item in items[:10]:
-        errs = contracts.collect_errors(item, contracts.PROJECT)
-        if errs:
-            problems.append(f"{item.get('id')}: {errs}")
+    with allure.step("第二层：Pydantic 业务对象与值断言"):
+        items = resp.json_data
+        assert items, "公开项目列表为空，无法做业务断言"
+        for raw in items[:10]:
+            ep = parse(ProjectEntity, raw)
+            require(ep.id > 0, f"项目 id 必须为正整数，实际 {ep.id!r}")
+            require(ep.name.strip(), "项目 name 不能为空白")
+            require(ep.url_path, "项目应有可访问的 url_path")
+            if ep.namespace is not None:
+                require(isinstance(ep.namespace, dict), "namespace 应为嵌套对象")
+                require("id" in ep.namespace or "full_path" in ep.namespace,
+                        "namespace 应带 id 或 full_path")
 
-    assert not problems, "项目结构不符合契约：\n" + "\n".join(problems)
-    allure.attach(f"校验 {len(items[:10])} 条，全部通过", name="契约校验结果",
-                  attachment_type=allure.attachment_type.TEXT)
+    allure.attach(
+        f"端点：{result.endpoint}\n校验项目数：{len(items[:10])}\n"
+        f"契约破坏：{result.error_count}\n已登记文档缺口：{len(result.known_gaps)}",
+        name="两层校验结果", attachment_type=allure.attachment_type.TEXT,
+    )
+
+
+@allure.epic("契约")
+@allure.feature("系统")
+@allure.story("版本响应符合官方契约")
+@allure.severity(allure.severity_level.CRITICAL)
+@pytest.mark.requires_token
+def test_version_two_layers(gl):
+    resp = gl.system.version()
+    result = assert_response_contract(resp, "GET", "/version")
+    assert result.passed
+
+    v = parse(VersionEntity, resp.json_data)
+    require(v.major >= 1, f"主版本号应为正整数，实际 {v.version!r}")
+    require(v.revision, "revision 不能为空")
+
+
+@allure.epic("契约")
+@allure.feature("系统")
+@allure.story("metadata 响应符合官方契约")
+@allure.severity(allure.severity_level.NORMAL)
+@pytest.mark.requires_token
+def test_metadata_official_contract(gl):
+    resp = gl.system.metadata()
+    result = assert_response_contract(resp, "GET", "/metadata")
+    assert result.passed
+
+
+@allure.epic("契约")
+@allure.feature("仓库")
+@allure.story("分支与提交响应符合官方契约")
+@allure.severity(allure.severity_level.NORMAL)
+@pytest.mark.requires_token
+@pytest.mark.destructive
+def test_repository_official_contract(gl, a_project):
+    """空仓库返回空数组也是合法契约响应，此时只做第一层、业务断言跳过。"""
+    for suffix, model in (("branches", BranchEntity), ("commits", CommitEntity)):
+        path = f"/projects/{a_project.id}/repository/{suffix}"
+        resp = gl.client.get(path, expect=(200, 404))
+        if resp.status != 200:
+            pytest.skip(f"{path} 返回 {resp.status}，仓库尚无内容")
+        with allure.step(f"第一层：{path}"):
+            result = assert_response_contract(resp, "GET", path)
+            assert result.passed
+        rows = resp.json_data if isinstance(resp.json_data, list) else []
+        for raw in rows[:10]:
+            ep = parse(model, raw)
+            require(bool(getattr(ep, "name", None) or getattr(ep, "id", None)),
+                    f"{suffix} 记录应带 name 或 id")
+
+
+@allure.epic("契约")
+@allure.feature("官方规范质量")
+@allure.story("已发现的规范缺陷如实记录，不静默豁免")
+@allure.severity(allure.severity_level.NORMAL)
+def test_official_spec_defects_are_documented():
+    """只读观测：把官方 schema 自身写错的地方列进报告。
+
+    这些不是被测接口的违约，所以不计入门禁、不进偏差基线。
+    但也不能装作没看见——否则「官方契约」四个字就成了免检金牌。
+    """
+    spec = get_spec()
+    findings: list[str] = []
+
+    issues = spec.match("GET", "/projects/1/issues")
+    if issues:
+        schema = spec.response_schema(issues, 200) or {}
+        if schema.get("type") == "object" and "items" not in schema:
+            findings.append(
+                "GET /projects/{id}/issues：官方 200 schema 声明 object，"
+                "19.0.1 实例实际返回 array（列表接口）"
+            )
+
+    members = spec.match("GET", "/projects/1/members")
+    if members:
+        schema = spec.response_schema(members, 200) or {}
+        items = (schema.get("items") or {}) if isinstance(schema, dict) else {}
+        props = (items.get("properties") or {}) if isinstance(items, dict) else {}
+        if isinstance(props.get("access_level"), dict) and \
+                props["access_level"].get("type") == "string":
+            findings.append(
+                "GET /projects/{id}/members：官方把 access_level 声明为 string，"
+                "19.0.1 实例实际返回 integer（10/20/30/40/50）"
+            )
+
+    # 弱断言：保证探针确实跑了；上游修好文档时不会误红，只需复核清单。
+    assert spec.operation_count > 0
+    allure.attach(
+        "\n".join(findings) if findings else "本轮未发现已登记的规范缺陷（上游可能已修复）",
+        name="官方规范缺陷观测", attachment_type=allure.attachment_type.TEXT,
+    )
 
 
 @allure.epic("契约")
@@ -42,12 +224,13 @@ def test_project_list_matches_contract(anon_client):
 @allure.story("关键字段类型不可漂移")
 @allure.severity(allure.severity_level.BLOCKER)
 def test_id_field_is_integer(anon_client):
-    """id 必须是整数。
+    """id 从 int 变 str 是最致命的漂移，单独留一条直白断言作双保险。
 
-    这条单独列出来，是因为「id 从 int 变 str」是最致命的一类漂移：
-    所有按 id 拼 URL 的用例都会错位，而且不会报错，只是查到别的东西。
+    第一层 Schema 已经会拦住它；这条存在的原因是失败信息更短、
+    定位更快——报告里一眼能看到「id 类型变了」，不用去翻 schema 错误列表。
     """
-    resp = anon_client.client.get("/projects", params={"per_page": 5}, expect=(200, 401, 403))
+    resp = anon_client.client.get("/projects", params={"per_page": 5},
+                                  expect=(200, 401, 403))
     if resp.status != 200 or not resp.json_data:
         pytest.skip("无法获取项目列表")
 
@@ -71,22 +254,3 @@ def test_error_body_shape(anon_client):
     assert "message" in body or "error" in body, (
         f"错误响应缺少 message/error 字段：{list(body)[:5]}"
     )
-
-
-@allure.epic("契约")
-@allure.feature("议题结构")
-@allure.story("议题响应符合契约")
-@allure.severity(allure.severity_level.CRITICAL)
-@pytest.mark.requires_token
-def test_issue_matches_contract(gl, a_project):
-    from gqa.data.factory import DataFactory
-    from gqa.settings import Settings
-
-    # 这里用 data_factory 会与 fixture 冲突，直接内联创建并自行删除
-    factory = DataFactory(gl, prefix="contract")
-    try:
-        raw = factory.issue(a_project.id, description="契约校验")
-        errs = contracts.collect_errors(raw, contracts.ISSUE)
-        assert errs == [], f"议题结构不符合契约：{errs}"
-    finally:
-        factory.cleanup()

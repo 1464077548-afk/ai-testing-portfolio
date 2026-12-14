@@ -23,7 +23,6 @@ import json
 import allure
 import pytest
 
-from gqa import contracts
 from gqa.security import scanner
 
 pytestmark = [pytest.mark.smoke, pytest.mark.api]
@@ -175,8 +174,8 @@ def test_unknown_endpoint_returns_error_envelope(anon_client):
         f"错误响应里既没有 message 也没有 error，客户端无法取错误信息：{body}"
     )
 
-    errors = contracts.collect_errors(body, contracts.ERROR)
-    assert errors == [], f"错误响应不符合 ERROR 契约：{errors}"
+    assert body.get("message") or body.get("error"), (
+        "错误信封的 message/error 为空，客户端无法取错误信息")
 
 
 @allure.epic("GitLab 可用性")

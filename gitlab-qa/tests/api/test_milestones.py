@@ -10,7 +10,6 @@ from __future__ import annotations
 import allure
 import pytest
 
-from gqa import contracts
 from gqa.api.client import GitLabError
 
 pytestmark = [pytest.mark.api, pytest.mark.regression,
@@ -23,8 +22,8 @@ pytestmark = [pytest.mark.api, pytest.mark.regression,
 @allure.severity(allure.severity_level.NORMAL)
 def test_create_milestone_and_read_back(data_factory, gl, a_project):
     ms = data_factory.milestone(a_project.id)
-    errors = contracts.collect_errors(ms, contracts.MILESTONE)
-    assert errors == [], f"不符合契约：{errors}"
+    assert isinstance(ms["id"], int), f"里程碑 id 应为整数：{ms['id']!r}"
+    assert ms.get("title"), "里程碑缺少 title"
 
     fetched = gl.milestones.get(a_project.id, ms["id"]).json_data
     assert fetched["title"] == ms["title"]

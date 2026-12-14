@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import pytest
 
-from gqa import contracts
 from gqa.perf.runner import PerfResult, Sample, verdict
 from gqa.settings import Settings
 
@@ -56,39 +55,6 @@ class TestPercentile:
         r = PerfResult(name="t", duration_ms=1000)
         r.samples = [Sample(ok=True, latency_ms=10)] * 50
         assert r.rps == pytest.approx(50.0)
-
-
-class TestContracts:
-    '''
-    测试契约校验是否正确。
-    '''
-    def test_valid_project_passes(self):
-        instance = {
-            "id": 1, "name": "demo", "path": "demo",
-            "visibility": "private", "created_at": "2026-01-01T00:00:00.000Z",
-        }
-        assert contracts.collect_errors(instance, contracts.PROJECT) == []
-    #类型漂移
-    def test_string_id_is_caught(self):
-        """id 从 int 变 str 必须被检出——这是最致命的一类漂移。"""
-        instance = {"id": "1", "name": "demo", "path": "demo"}
-        errors = contracts.collect_errors(instance, contracts.PROJECT)
-        assert errors and any("id" in e for e in errors)
-
-    def test_bad_visibility_is_caught(self):
-        instance = {"id": 1, "name": "demo", "path": "demo", "visibility": "secret"}
-        errors = contracts.collect_errors(instance, contracts.PROJECT)
-        assert errors and any("visibility" in e for e in errors)
-    #缺少必填字段应该报错
-    def test_missing_required_is_caught(self):
-        errors = contracts.collect_errors({"id": 1}, contracts.PROJECT)
-        assert any("name" in e for e in errors)
-
-    # 新增字段不应该报错（开放契约）
-    def test_extra_field_allowed(self):
-        instance = {"id": 1, "name": "demo", "path": "demo", "extra": "ok"}
-        errors = contracts.collect_errors(instance, contracts.PROJECT)
-        assert not errors
 
 
 class TestSettings:

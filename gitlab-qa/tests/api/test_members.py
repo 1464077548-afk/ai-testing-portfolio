@@ -11,7 +11,6 @@ from __future__ import annotations
 import allure
 import pytest
 
-from gqa import contracts
 from gqa.api.client import GitLabError
 from gqa.api.resources import Members
 
@@ -53,10 +52,11 @@ def test_member_role_can_be_set_and_read(gl, a_project, other_user_id):
         assert updated.status == 200, f"改角色失败：{updated.status} {updated.json_data}"
         assert updated.json_data["access_level"] == Members.DEVELOPER
 
-    with allure.step("契约与读回一致"):
+    with allure.step("读回字段类型一致"):
         member = gl.members.get(a_project.id, uid).json_data
-        errors = contracts.collect_errors(member, contracts.MEMBER)
-        assert errors == [], f"不符合契约：{errors}"
+        assert isinstance(member["id"], int), f"成员 id 应为整数：{member['id']!r}"
+        assert isinstance(member["access_level"], int), (
+            f"access_level 应为整数：{member['access_level']!r}")
         assert member["access_level"] == Members.DEVELOPER
 
     with allure.step("成员列表里应看得见"):

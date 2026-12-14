@@ -9,8 +9,7 @@ from __future__ import annotations
 import allure
 import pytest
 
-from gqa import contracts
-from gqa.models import Project
+from gqa.contract import ProjectEntity, parse
 
 pytestmark = [pytest.mark.api, pytest.mark.regression,
               pytest.mark.destructive, pytest.mark.requires_token]
@@ -23,11 +22,7 @@ pytestmark = [pytest.mark.api, pytest.mark.regression,
 def test_create_project_and_read_back(data_factory, gl):
     with allure.step("创建项目"):
         created = data_factory.project()
-        project = Project.model_validate(created)
-
-    with allure.step("校验响应结构"):
-        errors = contracts.collect_errors(created, contracts.PROJECT)
-        assert errors == [], f"不符合契约：{errors}"
+        project = parse(ProjectEntity, created)
 
     with allure.step("按 id 读回，字段应一致"):
         fetched = gl.projects.get(project.id)

@@ -36,6 +36,8 @@ jobs:
           python-version: "3.13"
           cache: pip
       - run: pip install -e ".[dev]"
+      - name: 契约版本锁校验（防止官方契约被静默替换）
+        run: python tools/contract_lock.py --verify --expect-version 19.0.1
       - name: 框架自检
         run: pytest tests/unit -q --alluredir=allure-results
       - uses: actions/upload-artifact@v4
@@ -154,7 +156,9 @@ jobs:
         if: always()
         with:
           name: results-api
-          path: allure-results
+          path: |
+            allure-results
+            artifacts/coverage/
 
   # ------------------------------------------------------------------
   # 5. UI：Playwright，只在主干跑（PR 上太慢）

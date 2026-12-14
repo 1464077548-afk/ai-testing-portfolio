@@ -61,7 +61,7 @@ def _race(settings, n: int, fn) -> list:
     用 Barrier 而不是 sleep：要让服务器真的同时收到两个请求。
     """
     results: list = []
-    lock = threading.Lock()
+    lock = threading.Lock() #保护 results.append
     gate = threading.Barrier(n)  
     #栅栏等待 **全部 n 个线程都到达 `gate.wait()` 这一行**，才统一放行。
     #不是 `time.sleep()` 粗略错开；sleep 方案下线程启动有先后，很难让请求在服务端时间窗口重叠。
@@ -69,6 +69,9 @@ def _race(settings, n: int, fn) -> list:
     def worker() -> None:
         client = GitLabClient(settings.base_url, token=settings.token,
                               timeout=settings.timeout, retries=0)
+                              #- `requests.Session` 非线程安全，自带连接池。
+                              # - 如果共用同一个 client，请求会在客户端排队串行发送 → 测不出并发问题，用例无效。
+                              # - `retries=0` 很关键：并发测试不要自动重试，重试会掩盖 409 / 冲突报错、干扰结果统计。
         try:
             gate.wait()
             resp = fn(client)

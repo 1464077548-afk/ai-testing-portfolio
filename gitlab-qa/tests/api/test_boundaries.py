@@ -45,7 +45,7 @@ def _attach(text: str, name: str) -> None:
 @allure.feature("边界值")
 @allure.story("议题标题长度")
 @allure.severity(allure.severity_level.NORMAL)
-@pytest.mark.parametrize("n", LONG, ids=[f"len-{n}" for n in LONG])
+@pytest.mark.parametrize("n", LONG, ids=[f"len-{n}" for n in LONG]) #- `arametrize("n", LONG)`：参数化，变量名 `n`，依次取 `LONG` 列表里每一个值跑一遍用例；`ids=[f"len-{n}" for n in LONG]`：给每一组参数生成**用例标识名**，在 pytest 输出、allure 报告里展示，方便区分，例如：`len-100`、`len-1000`
 def test_issue_title_length_is_stored_verbatim(gl, a_project, n):
     """1 / 255 / 256 / 1000 / 5000 字符：接受就必须一字不差地存下来。
 
@@ -212,7 +212,7 @@ BAD_DATES = ["2026-02-30", "2026-13-01", "2026-00-10", "not-a-date", "2026/12/31
         "strict=True：一旦 GitLab 改为拒绝或改为忠实保存，这条会 XPASS 变红，"
         "提醒把这个标记去掉。"
     ),
-)
+)   #`strict=True` 的 xfail；只用于**等待上游修复、后续必须回归删除标记**的已知缺陷
 @pytest.mark.parametrize("due", BAD_DATES, ids=[d.replace("/", "-") for d in BAD_DATES])
 def test_milestone_bad_due_date(gl, data_factory, a_project, due):
     """2026-02-30 这种"格式对但日子不存在"的日期最容易被放过。

@@ -36,8 +36,8 @@ python tools/run.py --suite smoke --base-url https://gitlab.com --open
 ```
 src/gqa/
   settings.py       配置加载：环境变量 > .env > 默认值
-  models.py         pydantic 模型：本地对响应的期望
-  contracts.py      jsonschema：服务端对外承诺的契约
+  contract/         官方 OpenAPI 契约层（框架内唯一的 Schema 来源）：
+                    版本锁 / 路由匹配 / 两层校验 / 偏差基线 / 覆盖率
   api/client.py     HTTP 客户端：重试、日志、错误分类
   api/resources.py  资源门面：projects / issues / users 语义化封装
   api/paging.py     跨页扫描器：X-Next-Page 推进 + 六条完整性判据
@@ -578,7 +578,99 @@ python tools/export_api_doc.py          # 接口文档（差集：tools/_probe_s
 用例有增删后重跑即可；两份文档的内联 JS 均过 `node --check`，
 HTML 内嵌数据编号唯一性由脚本断言。
 
-## 12. 已知限制
+## 12. 官方契约驱动的两层校验
+
+接口契约测试不再靠手写 schema 猜服务端长什么样，而是直接拿 **GitLab 官方
+OpenAPI 规范**（Swagger 2.0）当基准。
+
+### 版本锁
+
+| 文件 | 作用 |
+| --- | --- |
+| `docs/openapi_v2_19.0.1.yaml` | 官方源存档（`v19.0.1-ee`，875 路径 / 1125 操作） |
+| `docs/gitlab-openapi.json` | 运行时读取的 JSON（比每次解析 2.3MB YAML 快一个数量级） |
+| `docs/openapi.lock.json` | 绑定版本 + 文件 sha256 + 规范指纹 + 偏差基线哈希 |
+| `docs/contract-waivers.json` | 已登记的官方文档缺口基线 |
+
+CI 每条流水线的第一步先跑：`python tools/contract_lock.py --verify --expect-version 19.0.1`
+（GitHub Actions 的 `unit` job、GitLab CI 的 `unit` job 都有）。
+它校验契约文件哈希、路径/操作/definition 数、绑定版本、偏差基线哈希；
+任一项不符直接红——契约是流水线基准，不允许静默变更。
+换版本要人工评审后执行 `python tools/contract_lock.py --fetch --version <版本>`，
+脚本会重新下载、转成 JSON 并重建锁。
+
+### 两层校验
+
+```python
+from gqa.contract import assert_response_contract, parse, require, ProjectEntity
+
+resp = gl.projects.get(pid)
+assert_response_contract(resp, "GET", f"/projects/{pid}")  # 第一层，不可跳过
+ep = parse(ProjectEntity, resp.json_data)                    # 第二层
+require(ep.id > 0, "项目 id 必须为正整数")
+```
+
+- **第一层**：`method + path` 匹配 OpenAPI 路径模板
+  （`/projects/12/issues/3` → `/api/v4/projects/{id}/issues/{issue_iid}`），
+  取该状态码的响应 Schema，用 `jsonschema` Draft4 校验原始 JSON。
+  结构/字段/类型/必填/枚举不符 = **契约破坏**，抛 `[CONTRACT BREACH]`，
+  阻断流水线。没有 `skip` / `strict=False` 之类的开关；端点未收录、
+  状态码无 Schema 同样算失败，不会静默跳过。
+- **第二层**：Pydantic 把响应解析成对象，写值上的断言（`ep.id > 0`、
+  name 非空、`Sha` / `Uuid` 格式校验器）。失败抛 `[BUSINESS BUG]` =
+  **业务逻辑 bug**。
+
+两类失败由 `allure/categories.json` 头两条精确分流，在覆盖率报告里分开计数。
+
+### 框架里只有一套 Schema
+
+原来的 `src/gqa/contracts.py`（手写 JSON Schema）与 `src/gqa/models.py`
+（另一份重复的 Pydantic 期望）已经删除。现在：
+
+- **结构校验**只认官方 OpenAPI（第一层），没有任何手写 schema 参与；
+- **业务值断言**复用 `gqa.contract.business` 里的实体（第二层），不再各自维护一份模型；
+- 功能用例不再为「响应应该长什么样」单独写期望，只保留行为、错误语义与关键字段
+  类型断言；官方规范漏收的端点（labels / milestones / notes / users 等）
+  不做结构校验——没有官方契约就不假装有。
+
+两份描述并存时，它们迟早会互相矛盾；而矛盾的那一次，通常是手写的那份在
+按「我方想象」放行，官方契约那份在报警。去掉手写那份，报警才值得信。
+
+### 偏差基线（为什么不直接全绿）
+
+官方 `openapi_v2` 由 rake 自动生成，实测 19.0.1 把可空字段写成单一类型：
+`description` / `avatar_url` / `readme_url` 返回 `null` 但 schema 写 `string`，
+`namespace.parent_id` 同理写 `integer`。直接拿原始 Schema 校验会红一片，
+而红的全是**文档缺陷**，不是接口违约。
+
+处理方式不是放宽 Schema，而是 `docs/contract-waivers.json`：
+校验始终执行、所有错误完整进 Allure 附件与覆盖率报告，命中基线只改变归类。
+规则按字段精确匹配且实际值必须为 `null`；`required` 缺失、枚举越界、
+非 null 的类型漂移一律不豁免。基线自身哈希写进版本锁、基线绑死
+`spec_sha256`，换规范自动失效，偷偷扩大豁免范围会被 CI 拦下。
+
+### 契约覆盖率
+
+产物：`artifacts/coverage/contract_coverage.json` / `.md`。
+Allure 首页 Environment 显示 `Contract.*`，每条做过校验的用例挂
+「契约基准校验结果」和「契约覆盖率快照」附件。
+
+分母 = 官方定义了 2xx 响应 Schema 的操作（762 条）。`called` 只发请求，
+`validated` 还跑了第一层基准校验，两者分开统计——**调用过不等于校验过**。
+未覆盖端点按官方 tag 分组列出，是改进清单；规范外调用单独列出
+（官方规范是自动生成的子集，实测漏收 labels / milestones / notes / users 等）。
+
+### 已知不一致
+
+- 官方 `/projects/{id}/issues` 的 200 Schema 写成 `object`，实际返回 `array`；
+  `/projects/{id}/members` 把 `access_level` 写成 `string`，实际是 `integer`。
+  这些是规范缺陷，由 `test_official_spec_defects_are_documented` 如实记录，
+  不纳入门禁、不进基线。
+- `.github/workflows/ci.yml` 的 `api` job 仍起 `gitlab/gitlab-ce:17.5.0-ce.0`，
+  与契约锁的 19.0.1 不一致；本机实例是 19.0.1。版本不同时契约结果需结合版本
+  解读，`test_instance_version_is_recorded` 会把两个版本并排写进 Allure。
+
+## 13. 已知限制
 
 - `--issue-token` 依赖 `docker exec gitlab-rails runner`，只对容器部署的自建实例有效；
 - UI 用例未针对 GitLab 各版本的 DOM 差异做兼容，换版本可能需要调定位器；

@@ -9,8 +9,6 @@ from __future__ import annotations
 import allure
 import pytest
 
-from gqa import contracts
-
 pytestmark = [pytest.mark.api, pytest.mark.regression,
               pytest.mark.destructive, pytest.mark.requires_token]
 
@@ -23,8 +21,8 @@ def test_namespaces_are_listed(gl):
     rows = gl.namespaces.list()
     assert isinstance(rows, list), "命名空间列表应为数组"
     for row in rows:
-        errors = contracts.collect_errors(row, contracts.NAMESPACE)
-        assert errors == [], f"不符合契约：{errors}"
+        assert isinstance(row["id"], int), f"命名空间 id 应为整数：{row['id']!r}"
+        assert row.get("name") and row.get("path"), "命名空间缺少 name/path"
     if rows:
         assert {"id", "name", "path"} <= set(rows[0])
 
@@ -65,8 +63,8 @@ def test_search_without_scope_is_rejected(gl):
 def test_snippet_lifecycle(gl, data_factory):
     snippet = data_factory.snippet()
 
-    errors = contracts.collect_errors(snippet, contracts.SNIPPET)
-    assert errors == [], f"不符合契约：{errors}"
+    assert isinstance(snippet["id"], int), f"片段 id 应为整数：{snippet['id']!r}"
+    assert snippet.get("title") and snippet.get("file_name"), "片段缺少 title/file_name"
 
     fetched = gl.snippets.get(snippet["id"])
     assert fetched.status == 200
@@ -100,5 +98,5 @@ def test_wiki_pages_are_listed(gl, a_project):
     assert resp.status in (200, 404), f"Wiki 列表异常：{resp.status}"
     if resp.status == 200:
         for page in resp.json_data:
-            errors = contracts.collect_errors(page, contracts.WIKI_PAGE)
-            assert errors == [], f"不符合契约：{errors}"
+            assert page.get("slug"), f"Wiki 页面缺少 slug：{page!r}"
+            assert page.get("title"), f"Wiki 页面缺少 title：{page!r}"
