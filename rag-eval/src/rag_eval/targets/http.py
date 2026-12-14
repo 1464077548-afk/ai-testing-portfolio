@@ -8,7 +8,6 @@ v0 不引 httpx 的原因：适配层要能在"只装了 Python"的机器上跑�
 from __future__ import annotations
 
 import json
-import socket
 import urllib.error
 import urllib.request
 from typing import Any
@@ -48,7 +47,7 @@ def _send(
     except urllib.error.HTTPError as exc:
         # 4xx/5xx 也带业务体，交给适配器分类，不在这里吞掉
         return int(exc.code), _parse(exc.read())
-    except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError, OSError) as exc:
+    except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as exc:
         raise TransportError(f"网络不可达：{exc}") from exc
 
 
@@ -75,6 +74,6 @@ def join_url(base: str, path: str) -> str:
 
 def describe_body(body: dict[str, Any]) -> str:
     for key in ("message", "msg", "error", "code", "_raw"):
-        if key in body and body[key]:
+        if body.get(key):
             return str(body[key])[:_BODY_PREVIEW]
     return json.dumps(body, ensure_ascii=False)[:_BODY_PREVIEW]

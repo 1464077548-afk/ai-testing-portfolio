@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import Iterable
+from collections.abc import Iterable
 
 from .models import Answer, Case, MetricScore
 from .utils import f1_overlap, looks_like_refusal, mean, overlap_ratio, sentences

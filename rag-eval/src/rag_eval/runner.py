@@ -10,7 +10,7 @@ from __future__ import annotations
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from .metrics import aggregate, evaluate, verdict
 from .models import Answer, Case, MetricScore
@@ -102,7 +102,7 @@ def run(
     if not target.health():
         raise RuntimeError(f"被测系统 {target.name} 健康检查失败，拒绝开跑")
 
-    started = datetime.now(timezone.utc).astimezone()
+    started = datetime.now(UTC).astimezone()
     t0 = time.perf_counter()
 
     with ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:

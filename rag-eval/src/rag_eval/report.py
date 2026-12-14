@@ -85,7 +85,7 @@ def render_html(result: RunResult) -> str:
         )
 
     status = (
-        f'<span class="badge ok">通过</span>'
+        '<span class="badge ok">通过</span>'
         if result.passed
         else f'<span class="badge bad">未通过 · {len(result.failed_metrics)} 项指标越界</span>'
     )

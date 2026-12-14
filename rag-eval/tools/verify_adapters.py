@@ -14,15 +14,16 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import ClassVar
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from rag_eval.dataset import load_cases  # noqa: E402
-from rag_eval.doctor import diagnose  # noqa: E402
-from rag_eval.metrics import evaluate  # noqa: E402
-from rag_eval.models import Case, PassageRef  # noqa: E402
-from rag_eval.targets import DifyTarget, MappingSpec, OpenAICompatTarget  # noqa: E402
+from rag_eval.dataset import load_cases
+from rag_eval.doctor import diagnose
+from rag_eval.metrics import evaluate
+from rag_eval.models import Case, PassageRef
+from rag_eval.targets import DifyTarget, MappingSpec, OpenAICompatTarget
 
 CHECKS: list[str] = []
 
@@ -38,7 +39,7 @@ def check(condition: bool, label: str, detail: str = "") -> None:
 
 class FakeDify(BaseHTTPRequestHandler):
     mode = "ok"
-    last_payload: dict = {}
+    last_payload: ClassVar[dict] = {}
 
     def log_message(self, *args) -> None:  # 静音
         pass

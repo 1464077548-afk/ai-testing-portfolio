@@ -12,23 +12,23 @@ from rag_eval.models import Answer, Case, MetricScore, Passage, PassageRef
 
 
 def _case(**kwargs) -> Case:
-    base = dict(
-        id="c1",
-        slice="core",
-        question="签收后几天内可以无理由退货？",
-        expected_answer="自签收之日起 7 天内可以申请无理由退货。",
-        expected_passages=[PassageRef("doc_a", "c1")],
-    )
+    base = {
+        "id": "c1",
+        "slice": "core",
+        "question": "签收后几天内可以无理由退货？",
+        "expected_answer": "自签收之日起 7 天内可以申请无理由退货。",
+        "expected_passages": [PassageRef("doc_a", "c1")],
+    }
     base.update(kwargs)
     return Case(**base)  # type: ignore[arg-type]
 
 
 def _answer(**kwargs) -> Answer:
-    base = dict(
-        case_id="c1",
-        text="自签收之日起 7 天内可以申请无理由退货。",
-        contexts=[Passage("doc_a", "c1", "自签收之日起 7 天内，商品未使用且包装完好，可申请无理由退货。")],
-    )
+    base = {
+        "case_id": "c1",
+        "text": "自签收之日起 7 天内可以申请无理由退货。",
+        "contexts": [Passage("doc_a", "c1", "自签收之日起 7 天内，商品未使用且包装完好，可申请无理由退货。")],
+    }
     base.update(kwargs)
     return Answer(**base)  # type: ignore[arg-type]
 

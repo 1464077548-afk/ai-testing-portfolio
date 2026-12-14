@@ -15,14 +15,14 @@ from .mock import MockTarget
 from .openai_compat import OpenAICompatTarget
 
 __all__ = [
-    "Target",
+    "DifyTarget",
+    "HttpRagTarget",
     "MappingSpec",
+    "MockTarget",
+    "OpenAICompatTarget",
+    "Target",
     "TransportError",
+    "build_target",
     "dig",
     "strip_suffix",
-    "MockTarget",
-    "DifyTarget",
-    "OpenAICompatTarget",
-    "HttpRagTarget",
-    "build_target",
 ]

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import ClassVar
 
 import pytest
 
@@ -19,7 +20,7 @@ from rag_eval.targets import DifyTarget, MappingSpec
 
 class _Handler(BaseHTTPRequestHandler):
     mode = "ok"
-    last_payload: dict = {}
+    last_payload: ClassVar[dict] = {}
 
     def log_message(self, *args) -> None:
         pass

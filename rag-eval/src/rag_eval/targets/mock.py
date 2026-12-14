@@ -66,7 +66,7 @@ class MockTarget:
     @staticmethod
     def _roll(case_id: str, salt: str) -> float:
         """稳定伪随机 [0,1)，保证同一条用例每次得到同样的缺陷。"""
-        h = zlib.crc32(f"{salt}:{case_id}".encode("utf-8"))
+        h = zlib.crc32(f"{salt}:{case_id}".encode())
         return (h % 10_000) / 10_000
 
     def ask(self, case: Case) -> Answer:

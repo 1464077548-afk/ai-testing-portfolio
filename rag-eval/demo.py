@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "src"))
 os.chdir(ROOT)
 
-from rag_eval.cli import main  # noqa: E402
+from rag_eval.cli import main
 
 if __name__ == "__main__":
     args = sys.argv[1:] or ["run"]
