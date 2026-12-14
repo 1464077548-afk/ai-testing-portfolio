@@ -64,7 +64,8 @@ jobs:
           GITLAB_BASE_URL: ${{ inputs.base_url || 'https://gitlab.com' }}
         run: |
           pytest tests/unit tests/smoke \
-                 tests/api/test_contract.py tests/api/test_pagination.py \
+                 tests/api/contract/test_contract.py \
+                 tests/api/reliability/test_pagination.py \
                  -q -m "not destructive" --alluredir=allure-results
       - uses: actions/upload-artifact@v4
         if: always()

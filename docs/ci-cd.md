@@ -102,7 +102,7 @@ docker exec ai-portfolio-runner gitlab-runner register --non-interactive \
 ```bash
 cd gitlab-qa
 python -m pytest tests/unit -q                       # 框架自检
-python -m pytest tests/smoke tests/api/test_contract.py -q -m "not destructive"
+python -m pytest tests/smoke tests/api/contract/test_contract.py -q -m "not destructive"
 python -m pytest tests/api -q -n 4 --dist loadscope  # 接口全量
 python -m pytest tests/ui tests/e2e -q               # UI / 端到端
 python -m pytest tests/perf -q                       # 性能（有阈值）

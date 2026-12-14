@@ -25,7 +25,8 @@ SUITES = {
     "perf": {"desc": "性能门禁", "path": "tests/perf", "extra": []},
     "ui": {"desc": "UI（Playwright）", "path": "tests/ui", "extra": []},
     "e2e": {"desc": "端到端流程", "path": "tests/e2e", "extra": []},
-    "contract": {"desc": "契约校验", "path": "tests/api/test_contract.py", "extra": []},
+    "contract": {"desc": "契约校验",
+                 "path": "tests/api/contract/test_contract.py", "extra": []},
     # 对公共/真实实例跑时排除 UI：UI 需要自建实例的页面与凭据
     "all": {"desc": "全部（跳过 UI）", "path": "tests", "extra": ["-m", "not ui"]},
     # 对靶机跑时用 full：UI、E2E、性能一起过一遍

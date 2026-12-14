@@ -119,7 +119,7 @@ smoke:
   stage: smoke
   timeout: 15 minutes
   script:
-    - python -m pytest tests/unit tests/smoke tests/api/test_contract.py tests/api/test_pagination.py -q -m "not destructive" --alluredir=$ALLURE_RESULTS
+    - python -m pytest tests/unit tests/smoke tests/api/contract/test_contract.py tests/api/reliability/test_pagination.py -q -m "not destructive" --alluredir=$ALLURE_RESULTS
   artifacts:
     when: always
     expire_in: 7 days

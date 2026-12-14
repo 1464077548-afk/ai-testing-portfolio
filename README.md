@@ -16,7 +16,7 @@
 
 | 目录 | 定位 | 关键技术 | 状态 |
 |---|---|---|---|
-| [`gitlab-qa/`](gitlab-qa/) | **主工程**：面向真实 GitLab CE 的企业级测试框架 | pytest · requests · Playwright · Allure · 双平台 CI | 7 层、227 条用例 |
+| [`gitlab-qa/`](gitlab-qa/) | **主工程**：面向真实 GitLab CE 的企业级测试框架 | pytest · requests · Playwright · Allure · 双平台 CI | 7 层、616 条可执行用例（接口 371） |
 | [`gitlab-ce/`](gitlab-ce/) | 被测靶场：一条命令部署 GitLab CE | Docker · PowerShell 自动化 | 8 阶段一键部署 |
 | [`api-lab/`](api-lab/) | 接口测试基本功练手：分页/契约/鉴权/flaky | pytest · 契约测试 · 内建伪服务 | 可离线运行 |
 | [`rag-eval/`](rag-eval/) | RAG 评测：AI 应用怎么测 | 检索/生成指标 · 回归基线 | 实验性 |
@@ -63,6 +63,13 @@ python tools/run.py --suite all --mock
 - **抖动要被记账**。重试用例的次数会写进报告和 `artifacts/flake/reruns.jsonl`——
   悄悄重试等于把不稳定藏起来。稳定性是**采样出来的**（重复 N 轮四类判定：
   稳定 / 持续失败 / 抖动 / 无有效数据），不是单次结果。
+- **单一契约真源**。响应结构只看官方 OpenAPI（锁定 GitLab 19.0.1 的版本 + sha256 + 规范指纹），
+  没有本地手写 schema 那套"两套描述互相放行"的灰色地带；`[CONTRACT BREACH]`（契约破坏）与
+  `[BUSINESS BUG]`（值不对）在 Allure 里精确分流。官方文档自身的可空字段缺口，用受版本锁保护的
+  偏差基线精确登记——校验照跑、错误照报，只是改变归类，不静默放宽基准。
+- **规范写成测试**。用例必须落在 auth/functional/contract/reliability/data/platform 六层目录，
+  带 docstring 与 allure 四件套，禁止裸 `requests`/`jsonschema`、禁止硬编码本机地址——
+  这些约束由 `tests/unit/test_api_standards.py` 强制，新增用例不合规矩立刻红。
 - **门禁分层**。PR 门禁只放快的、确定的；性能与依赖扫描走定时——
   把噪声放进门禁，只会让所有人学会无视红灯。
 

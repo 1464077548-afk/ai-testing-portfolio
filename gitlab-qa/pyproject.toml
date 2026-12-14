@@ -46,6 +46,12 @@ markers = [
     "security: 安全测试，仅对自有实例执行（目标白名单守卫）",
     "e2e: 端到端业务流",
     "contract: 响应结构与契约一致性",
+    # ---- 接口测试分层：目录 = 分层，marker 让任何子集都能被单独调度 ----
+    "auth: 鉴权与凭据生命周期（登录、令牌、OAuth 会话）",
+    "functional: 单资源功能行为（CRUD、权限、列表、字段语义）",
+    "reliability: 可靠性（幂等、并发、分页完整性、状态机、边界值）",
+    "data: 数据驱动矩阵（tests/data/api/*.yaml 经由 cases 标记注入）",
+    "platform: 平台/系统级端点（版本、元数据、功能开关）",
     "destructive: 会写数据，prod 环境自动跳过",
     "requires_token: 需要管理员 Token，缺失时 skip 而不是 pass",
     "slow: 耗时用例，仅夜间跑",

@@ -471,7 +471,7 @@ tbody tr:nth-child(even){background:#fbfcfd}
   <div class="stage-map">
     <div class="stage"><div class="w">W0 · 半天</div><div class="t">地基</div><div class="d">部署 GitLab CE 靶场，跑通一键脚本</div></div>
     <div class="stage"><div class="w">W1–W2</div><div class="t">框架搭建</div><div class="d">pytest 工程化、夹具分层、数据工厂、失败留证</div></div>
-    <div class="stage t"><div class="w">W3–W4</div><div class="t">API 测试</div><div class="d">客户端、鉴权状态机、契约三层、数据依赖</div></div>
+    <div class="stage t"><div class="w">W3–W4</div><div class="t">API 测试</div><div class="d">客户端、鉴权状态机、官方契约两层、分层断言、数据依赖</div></div>
     <div class="stage p"><div class="w">W5</div><div class="t">UI 测试</div><div class="d">POM、通道回退、trace 留证、断言有效性</div></div>
     <div class="stage n"><div class="w">W6</div><div class="t">性能</div><div class="d">并发采样、P95 门禁、证明门禁有效</div></div>
     <div class="stage r"><div class="w">W7</div><div class="t">安全 · 已建成</div><div class="d">越权 / 注入转义 / 泄露 / 暴露面 / 会话 / 响应头 / 限流 / 数据边界</div></div>
@@ -558,7 +558,7 @@ tbody tr:nth-child(even){background:#fbfcfd}
         <circle cx="46" cy="274" r="13" fill="#7a828b"/>
         <text x="46" y="278" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">L5</text>
         <text x="68" y="268" font-size="13.5" font-weight="700" fill="#1a1d21">支撑层</text>
-        <text x="68" y="288" font-size="11.5" fill="#7a828b">settings.py（配置）· contracts.py + models.py（双层契约）· utils/wait.py（轮询）· perf/runner.py（统计）· allure_meta.py</text>
+        <text x="68" y="288" font-size="11.5" fill="#7a828b">settings.py（配置）· contract/（官方 OpenAPI 单一契约）· api/assertions.py（断言层）· utils/wait.py（轮询）· perf/runner.py（统计）· allure_meta.py</text>
       </g>
       <g>
         <rect x="16" y="308" width="744" height="52" rx="8" fill="#ffffff" stroke="#e3e6ea"/>
@@ -746,32 +746,35 @@ tbody tr:nth-child(even){background:#fbfcfd}
     </svg>
   </div>
 
-  <h3><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>四 · 契约为什么做两层</h3>
+  <h3><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>四 · 契约为什么分两层</h3>
   <div class="grid2">
     <div class="box">
-      <h5>models.py · pydantic</h5>
+      <h5>第一层 · 官方 OpenAPI 基准（jsonschema）</h5>
       <ul>
-        <li>代表<b>我这边的期望</b>：<code>extra="allow"</code> 放行多余字段</li>
-        <li>只约束关键字段与类型</li>
-        <li>目的：我依赖的字段还在、类型没变</li>
-        <li>用途：用例里拿 <code>Project.id</code>、<code>Issue.is_open</code> 这类属性做业务断言</li>
+        <li><b>唯一的契约真源</b>：<code>docs/gitlab-openapi.json</code>，锁 GitLab 19.0.1 版本与 sha256</li>
+        <li>method + path 匹配官方路径模板，按状态码取原始响应 Schema</li>
+        <li>管结构 / 字段 / 类型 / 必填 / 枚举，<code>required</code> + <code>type</code> 严格</li>
+        <li>失败抛 <code>[CONTRACT BREACH]</code>，<b>不可跳过、没有 strict 开关</b>，阻断流水线</li>
       </ul>
     </div>
     <div class="box">
-      <h5>contracts.py · jsonschema</h5>
+      <h5>第二层 · 业务断言（Pydantic）</h5>
       <ul>
-        <li>代表<b>服务端的承诺</b>：<code>required</code> + <code>type</code> + <code>enum</code> 严格</li>
-        <li>一次列出所有不合约字段，而不是只报第一个</li>
-        <li>目的：上游结构漂移能报警</li>
-        <li>用途：契约测试独立成套件，可打公网实例做漂移检测</li>
+        <li>第一层通过后，把响应解析成业务对象，写 <code>ep.id &gt; 0</code>、name 非空</li>
+        <li>提供 <code>Sha</code> / <code>Uuid</code> / <code>NonEmptyText</code> 自定义校验器</li>
+        <li>失败抛 <code>[BUSINESS BUG]</code>：结构合规但值不对，与契约破坏分开归因</li>
+        <li>模型 <code>extra="allow"</code>：上游多给字段是好事，不该由业务层拦</li>
       </ul>
     </div>
   </div>
   <div class="note">
-    <b>为什么两套都要</b>
-    只留 pydantic：<b>放不过类型漂移</b>——上游把 <code>id</code> 从 int 改成字符串，宽松模型照样解析成功，
-    但所有按 id 拼路径的用例都会悄悄错位（<code>contracts.PROJECT</code> 里对 <code>id</code> 的类型约束就是为这个写的）。<br>
-    只留 jsonschema：上游<b>多给一个字段就红一片</b>，噪音太大，真问题反而被淹没。
+    <b>为什么只留一份 schema</b>
+    早期手写过一套 <code>contracts.py</code> JSON Schema 加一套 <code>models.py</code> Pydantic，
+    两套描述同源却各自演进，常常互相"放行"——本地模型 lax 模式把 <code>"1"</code> 转成 <code>1</code>，
+    手写 schema 又没跟上官方变更，结果上游真的漂移了测试还是绿的。<br>
+    现在的做法：<b>结构严格性只由官方契约一处负责</b>（版本锁 + CI 门禁防它偷改），
+    Pydantic 退回纯业务断言角色。官方文档自身的可空字段缺口，用受版本锁保护的偏差基线精确登记，
+    校验照跑、错误一条不少进报告，只是命中基线时归类为"已知文档缺口"而非契约破坏。
   </div>
 
   <h3><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8"/></svg>五 · UI 层为什么"少而准"</h3>
@@ -1035,7 +1038,7 @@ def project(api):
   </div>
 
   <div class="week">
-    <div class="week-hd"><span class="wk">W4</span><h4>契约 · 分页 · 数据依赖</h4><span class="t">三层 schema 校验</span></div>
+    <div class="week-hd"><span class="wk">W4</span><h4>契约 · 分页 · 数据依赖</h4><span class="t">官方契约两层校验</span></div>
     <div class="week-bd">
       <div class="goal">
         <b>核心认知：</b>
@@ -1046,17 +1049,18 @@ def project(api):
       <table>
         <thead><tr><th style="width:110px">层</th><th style="width:110px">工具</th><th>校验什么</th><th>能抓住什么</th></tr></thead>
         <tbody>
-          <tr><td>本地期望</td><td><code>pydantic</code></td><td>我们依赖的字段是否符合预期</td><td>字段缺失、结构变形</td></tr>
-          <tr><td>服务端承诺</td><td><code>jsonschema</code></td><td>响应是否符合文档声明</td><td><b>类型漂移</b>（见下方实测）</td></tr>
-          <tr><td>发布契约</td><td>OpenAPI</td><td>文档与实现是否一致</td><td>文档撒谎、版本不兼容</td></tr>
+          <tr><td>第一层 · 基准</td><td><code>jsonschema</code><br/>官方 OpenAPI</td><td>响应是否符合官方 Schema（版本锁定）</td><td><b>类型漂移</b>、字段缺失、枚举越界</td></tr>
+          <tr><td>第二层 · 业务</td><td><code>pydantic</code></td><td>依赖字段的值是否合理（Sha/Uuid/非空）</td><td>结构合规但值不对</td></tr>
+          <tr><td>门禁 · 契约本身</td><td>版本锁 + CI</td><td>契约文件 sha256 / 指纹 / 偏差基线未被偷改</td><td>基准被静默放宽</td></tr>
         </tbody>
       </table>
 
       <div class="note risk">
-        <b>实测教训：pydantic 会放过类型漂移</b>
-        lax 模式下 <code>"1991"</code>（字符串）被自动转成 <code>1991</code>（整数）并<b>校验通过</b>。
-        也就是说：服务端把年份从数字改成了字符串，你的接口测试<b>依然是绿的</b>，而下游已经炸了。
-        只有 jsonschema 严格模式会拦住它。这就是必须做三层而不是一层的原因。
+        <b>实测教训：Pydantic 的 lax 模式会放过类型漂移</b>
+        lax 模式下 <code>"1"</code>（字符串）被自动转成 <code>1</code>（整数）并<b>校验通过</b>。
+        也就是说：服务端把 <code>id</code> 从整数改成了字符串，业务模型解析<b>依然是绿的</b>，而所有按 id 拼路径的调用已经悄悄错位。
+        所以结构严格性必须由第一层的官方原始 Schema 负责；Pydantic 只在第一层通过之后做值断言。
+        <code>[CONTRACT BREACH]</code> 与 <code>[BUSINESS BUG]</code> 在 Allure 里精确分流，失败一眼能归到哪一层。
       </div>
 
       <div class="grid2">
@@ -1081,7 +1085,7 @@ def project(api):
       <div class="chk-group" data-group="w2">
         <div class="chk-hd"><span>阶段二验收</span><em></em></div>
         <label class="check"><input type="checkbox"><span>写得出鉴权状态机全套用例（含过期/续期/一次性/失效）</span></label>
-        <label class="check"><input type="checkbox"><span>能演示一次「pydantic 放过、jsonschema 拦住」的类型漂移</span></label>
+        <label class="check"><input type="checkbox"><span>能演示一次「Pydantic 放过、官方 OpenAPI 基准拦住」的 id 类型漂移</span></label>
         <label class="check"><input type="checkbox"><span>分页用例能抓出重复或遗漏（造 25 条数据验证跨页）</span></label>
         <label class="check"><input type="checkbox"><span>随机打乱用例顺序，结果一致</span></label>
       </div>
@@ -1688,7 +1692,9 @@ python tools/cleanup.py --print-cron</pre>
         <b>简历写法示例</b>
         基于 GitLab CE 搭建企业级自动化测试框架（pytest + requests + Playwright + Allure），
         设计 unit/smoke/api/ui/e2e/perf/security 七层测试体系与分级 CI 门禁；
-        通过契约三层校验拦截服务端字段类型漂移，建立安全回归套件将越权与暴露面约束固化为可执行断言。
+        以官方 OpenAPI 为唯一契约基准（版本锁 + CI 门禁），两层校验拦截字段类型漂移并区分契约破坏与业务缺陷；
+        接口按 auth/functional/contract/reliability/data/platform 六层分治，规范由单测门禁强制；
+        建立安全回归套件将越权与暴露面约束固化为可执行断言。
       </div>
 
       <div class="chk-group" data-group="w8">

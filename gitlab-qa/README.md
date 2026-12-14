@@ -21,8 +21,9 @@ python tools/run.py --suite smoke --base-url https://gitlab.com --open
 |---|---|---|---|---|
 | **自检** | `tests/unit` | 框架本身坏了吗 | 测试代码的问题，不是产品问题 | 所有流水线第一步 |
 | **冒烟** | `tests/smoke` | 这个环境还活着吗 | 环境问题，先修环境再谈测试 | PR |
-| **接口** | `tests/api` | 单个接口行为对不对 | 定位到具体接口 | 主干 |
-| **契约** | `tests/api/test_contract.py` | 响应结构和承诺一致吗 | 上游改字段了 | PR（只读） |
+| **接口** | `tests/api`（按层分目录） | 单个接口行为对不对 | 定位到具体接口 | 主干 |
+| **契约** | `tests/api/contract/test_contract.py` | 响应结构和承诺一致吗 | 上游改字段了 | PR（只读） |
+| **规范** | `docs/api-test-design.md` + `tests/unit/test_api_standards.py` | 新增用例还守同一套规则吗 | 报告不可比、数字不可信 | 每次提交（unit） |
 | **端到端** | `tests/e2e` | 跨系统能串起来吗 | 业务链路断了 | 主干 |
 | **UI** | `tests/ui` | 用户能真的操作吗 | 前端或联调问题 | 主干 |
 | **性能** | `tests/perf` | 快不快、稳不稳 | 容量/退化问题 | 定时或手动 |
@@ -40,6 +41,7 @@ src/gqa/
                     版本锁 / 路由匹配 / 两层校验 / 偏差基线 / 覆盖率
   api/client.py     HTTP 客户端：重试、日志、错误分类
   api/resources.py  资源门面：projects / issues / users 语义化封装
+  api/assertions.py 断言层：状态码/错误体/分页头/字段类型统一判定
   api/paging.py     跨页扫描器：X-Next-Page 推进 + 六条完整性判据
                     （不重复 / 不遗漏 / 每页满载 / X-Page 回显 / X-Total 一致 / 页数=ceil）
   api/verdict.py    边界裁决器：接受→回查逐字相等；拒绝→4xx 且消息指向字段
@@ -52,12 +54,21 @@ src/gqa/
   ui/pages/         页面对象：login / project / issue
   utils/wait.py     轮询等待：应对异步一致性
 tests/
-  unit/     smoke/    api/     e2e/    ui/    perf/    security/
+  unit/     smoke/    e2e/    ui/    perf/    security/
+  api/                接口层按风险类型分目录（见第 2.1 节）
+    auth/             鉴权与凭据生命周期（OAuth 状态机）
+    functional/       单资源 CRUD/权限/列表/字段语义
+    contract/         官方 OpenAPI 两层校验、错误体、请求语义
+    reliability/      幂等、并发、分页完整性、状态机、边界
+    data/             YAML 矩阵装载（tests/data/api/*.yaml）
+    platform/         版本/metadata/实例设置
+    conftest.py       鉴权/OAuth 夹具（重量级副作用，不挂全局）
   data/api/          YAML 数据矩阵：校验 14 / 命名 19 / 查询参数 23（共 56 条）
   test_case_data.py  YAML 自检（25 条）：数据写坏会响，而不是静默少跑
 docs/
   test_case_inventory.html  企业级用例清单（生成物，见第 11 节）
   gitlab_ce_api_doc.html    标准接口文档（生成物，见第 11 节）
+  api-test-design.md        接口测试设计：分层/规范/断言/契约/门禁/新增清单
   openapi_v2_19.0.1.yaml    官方 OpenAPI 规范存档（接口文档的数据源）
 tools/
   run.py             一键运行：跑测试 → 生成报告 → 打开浏览器
@@ -74,6 +85,27 @@ flake/
 allure/
   categories.json   缺陷归类规则（决定报告里「Categories」页长什么样）
 ```
+
+### 2.1 接口测试层内部：按「风险类型」分，不按接口模块分
+
+同一个端点会在多层出现，但每层问的问题不同。`GET /projects` 在 functional 层看
+字段和值，在 contract 层看结构是否符合官方 OpenAPI，在 reliability 层看翻页是否不重不漏。
+
+| 层 | 目录 | marker | 回答的问题 | 可执行条数 |
+|---|---|---|---|---|
+| 鉴权 | `tests/api/auth/` | `auth` | 凭据生命周期、401/403 分界、OAuth 状态机 | 27 |
+| 功能 | `tests/api/functional/` | `functional` | 单资源 CRUD、字段、权限、列表行为 | 146 |
+| 契约 | `tests/api/contract/` | `contract` | 响应结构、错误体形状、请求语义 | 30 |
+| 可靠性 | `tests/api/reliability/` | `reliability` | 幂等、并发、分页完整性、状态机、边界 | 108 |
+| 数据驱动 | `tests/api/data/` | `data` | YAML 矩阵（56 条） | 56 |
+| 平台 | `tests/api/platform/` | `platform` | 版本/metadata/实例设置 | 4 |
+
+合计 **30 个模块 / 228 个测试函数 / 371 条可执行用例**（2026-12-14 实收集）。
+规范由 `tests/unit/test_api_standards.py` 强制：分层目录、模块说明、docstring、
+allure 四件套、marker 注册、禁止裸 `requests`/`jsonschema`、禁止硬编码本机地址、
+`sleep` 白名单、skip 必须带原因、`requires_token` 覆盖。完整规则与新增用例清单见
+[`docs/api-test-design.md`](docs/api-test-design.md)，速查见
+[`tests/api/README.md`](tests/api/README.md)。
 
 ## 3. 每日使用
 
@@ -102,6 +134,10 @@ python tools/run.py --suite api --env prod
 # 单独跑某类
 python tools/run.py --suite api --mark "contract"
 python tools/run.py --suite api -k "login or token"
+
+# 按接口分层跑（marker 与目录一一对应）
+python -m pytest tests/api -m reliability -q
+python -m pytest tests/api/auth -q
 
 # 性能（只在需要时跑）
 PERF_CONCURRENCY=16 PERF_SAMPLES=100 python tools/run.py --suite perf
@@ -446,7 +482,8 @@ tests/api + test_case_data.py（4 worker 并行）
 ### 对着公网真实实例（只读层）
 
 ```
-pytest tests/unit tests/smoke tests/api/test_contract.py tests/api/test_pagination.py \
+pytest tests/unit tests/smoke tests/api/contract/test_contract.py \
+       tests/api/reliability/test_pagination.py \
        --base-url https://gitlab.com        25 passed, 2 skipped
 ```
 
@@ -498,7 +535,7 @@ GitLab CE 19.0.1 已由 `gitlab-ce/deploy.ps1` 在本机 Docker Desktop（WSL2 L
 「正向 CRUD + 404/401」只是接口测试的地板。`tests/api/` 里有一组专门咬
 企业级深水区场景的文件，每条期望值都来自**实测探针**，不靠"服务端应该会拒绝"推导。
 
-### 边界：不猜服务端选哪边（`test_boundaries.py` + `api/verdict.py`）
+### 边界：不猜服务端选哪边（`tests/api/reliability/test_boundaries.py` + `api/verdict.py`）
 
 写「超长标题应该 400」是猜——接受还是拒绝是服务端的实现选择。
 `verdict()` 裁决器只守两条与实现无关的规则：
@@ -514,7 +551,7 @@ GitLab CE 19.0.1 已由 `gitlab-ce/deploy.ps1` 在本机 Docker Desktop（WSL2 L
 | 非法 `due_date`（如 `2026-02-30`）**静默丢弃** | 200/201 但回查 `null` | `xfail(strict=True)` 固化 |
 | 全角空格 `U+3000` 标题被接受 | 半角空格/Tab/换行都 400，只有它 201 | `xfail(strict=True)` 固化 |
 
-### 幂等（`test_idempotency.py`）
+### 幂等（`tests/api/reliability/test_idempotency.py`）
 
 - **重复删除**：议题/标签等资源 → 404；项目 → 400「already been marked for
   deletion」（与其他资源不一致）——清理脚本必须当成功处理。
@@ -523,7 +560,7 @@ GitLab CE 19.0.1 已由 `gitlab-ce/deploy.ps1` 在本机 Docker Desktop（WSL2 L
   **真落库 2 条同名**（TOCTOU）。均以 `xfail` 固化；竞态类用 `strict=False`，
   因为"这轮没复现"不该让构建失败。
 
-### 状态流转（`test_state_transitions.py`）
+### 状态流转（`tests/api/reliability/test_state_transitions.py`）
 
 - 合法回路（close→reopen）与**终态**（merged 后 close/reopen 返回 200 但
   state 必须仍是 `merged`——200 不代表状态变了）。
@@ -532,11 +569,18 @@ GitLab CE 19.0.1 已由 `gitlab-ce/deploy.ps1` 在本机 Docker Desktop（WSL2 L
   `checking`——没有任何字段能可靠表示"可以合并了"，只能重试动作本身
   （`_merge_when_ready`，405/406/409 视为未就绪）。
 
-### 请求语义（`test_request_semantics.py`）
+### 请求语义（`tests/api/contract/test_request_semantics.py`）
 
 畸形 JSON → 400；`text/plain` → 415；**表单编码也被接受**（"必须发 JSON"
 是假前提）；不支持的方法返回 **404 而非 405**。这些是绕过客户端封装、
 直接发原始请求测出来的。
+
+### 判定层（`src/gqa/api/assertions.py`）
+
+状态码、错误体信封、分页六条判据、id/时间格式这些「每条用例都要判一次」的逻辑，
+收敛到 `gqa.api.assertions`。用例里保留业务语义断言，失败消息统一带
+`HTTP 状态 · URL · 耗时 · 响应体`。断言库自己有 43 条单元测试，
+每个分支都验证「异常值必须抛错」——避免出现「永远不会红的断言」。
 
 ### YAML 数据驱动（`tests/data/api/` + `data/case_loader.py`）
 
@@ -552,7 +596,8 @@ path 不以 `/` 开头、`{未知占位符}` 都直接抛错——**数据写坏
 
 ### 用例清单 `docs/test_case_inventory.html`
 
-- **333 个测试函数 / 540 条可执行用例**（参数化展开后），与 pytest 实收集逐条对账
+- **409 个测试函数 / 616 条可执行用例**（参数化展开后），与 pytest 实收集逐条对账；
+  其中接口层 228 个函数 / 371 条（按 auth/functional/contract/reliability/data/platform 分层统计）
 - 企业编号 `套件-模块-序号`（如 `API-AUTH-001`），全局唯一已校验
 - 每条含：标题、设计理由（docstring）、P0–P3 优先级、标记、真实可执行条数、
   源码行号；5 个 xfail 已知缺陷连同实测证据单列面板
@@ -669,6 +714,14 @@ Allure 首页 Environment 显示 `Contract.*`，每条做过校验的用例挂
 - `.github/workflows/ci.yml` 的 `api` job 仍起 `gitlab/gitlab-ce:17.5.0-ce.0`，
   与契约锁的 19.0.1 不一致；本机实例是 19.0.1。版本不同时契约结果需结合版本
   解读，`test_instance_version_is_recorded` 会把两个版本并排写进 Allure。
+
+### 接口层的完整规范
+
+分层理由、用例规范、断言库、数据策略、可靠性设计、CI 门禁与「新增一条用例」
+检查清单，见 [`docs/api-test-design.md`](docs/api-test-design.md)。
+规范不靠自觉：`tests/unit/test_api_standards.py` 在每次提交的 unit job 里检查
+分层目录、模块说明、allure 四件套、docstring、marker 注册、裸 `requests`、
+硬编码地址、`sleep` 白名单、skip 原因与 `requires_token` 覆盖。
 
 ## 13. 已知限制
 

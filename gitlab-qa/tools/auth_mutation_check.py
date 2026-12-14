@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SM = ROOT / "tests" / "api" / "test_auth_state_machine.py"
+SM = ROOT / "tests" / "api" / "auth" / "test_auth_state_machine.py"
 CRED = ROOT / "src" / "gqa" / "api" / "credentials.py"
 PY = sys.executable
 
@@ -74,7 +74,7 @@ def main() -> int:
                 print(f"[SKIP] {case}: 未找到注入点（用例改过？）")
                 continue
             path.write_text(text.replace(old, new, 1), encoding="utf-8")
-            passed = run_case(f"tests/api/test_auth_state_machine.py::{case}")
+            passed = run_case(f"tests/api/auth/test_auth_state_machine.py::{case}")
             caught = not passed          # 注入后失败了 = 断言抓得住
             results.append((case, caught, why))
             print(f"[{'OK  ' if caught else 'MISS'}] {case}: 注入后"

@@ -18,7 +18,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = "tools._paging_mut_plugin"
-TARGET = "tests/api/test_pagination_scoped.py::test_full_scan_covers_every_record[issues]"
+TARGET = ("tests/api/reliability/test_pagination_scoped.py"
+          "::test_full_scan_covers_every_record[issues]")
 
 # 每一种缺陷都对应一条「本该被发现」的不变式。
 MUTATIONS = [

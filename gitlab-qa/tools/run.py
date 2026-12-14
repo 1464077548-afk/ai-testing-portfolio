@@ -44,7 +44,8 @@ SUITES: dict[str, dict] = {
         "workers": 4,
     },
     "contract": {
-        "paths": ["tests/api/test_contract.py", "tests/api/test_pagination.py"],
+        "paths": ["tests/api/contract/test_contract.py",
+                  "tests/api/reliability/test_pagination.py"],
         "desc": "契约与分页（只读，可打公网实例）",
         "workers": 0,
     },
