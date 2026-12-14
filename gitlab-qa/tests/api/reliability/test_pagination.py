@@ -121,6 +121,8 @@ def test_deep_page_never_falls_back_to_first(anon_client):
         pytest.skip("匿名无权限")
 
     first_ids = [p["id"] for p in first.json_data]
+    if not first_ids:
+        pytest.skip("匿名看不到任何项目，越界回落无从比较（新装实例无公开项目）")
 
     deep = anon_client.client.get(
         "/projects", params={"per_page": 20, "page": 9999},

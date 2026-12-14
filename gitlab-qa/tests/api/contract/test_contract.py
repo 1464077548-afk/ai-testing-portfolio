@@ -94,13 +94,16 @@ def test_instance_version_is_recorded(gl):
 @allure.feature("项目结构")
 @allure.story("第一层官方基准 + 第二层业务断言")
 @allure.severity(allure.severity_level.CRITICAL)
-def test_project_list_two_layers(anon_client):
-    """两层顺序固定：先过官方 Schema，再谈业务值。"""
-    resp = anon_client.client.get(
-        "/projects", params={"per_page": 10}, expect=(200, 401, 403)
-    )
-    if resp.status != 200:
-        pytest.skip(f"匿名无权查看项目列表（HTTP {resp.status}）")
+@pytest.mark.requires_token
+@pytest.mark.destructive
+def test_project_list_two_layers(gl, a_project):
+    """两层顺序固定：先过官方 Schema，再谈业务值。
+
+    用带 Token 的客户端并造一个项目，而不是依赖匿名可见的公开项目：
+    CI 每次起的是全新实例，匿名列表可能为空，第二层就没有样本可做断言。
+    第一层仍对同一个 GET /projects 响应做官方契约校验，基准没有放宽。
+    """
+    resp = gl.client.get("/projects", params={"per_page": 10}, expect=200)
 
     with allure.step("第一层：官方 OpenAPI 原始 JSON Schema 基准校验"):
         # 不可跳过：没有 skip/enabled/strict 开关，端点不在规范里也会红。

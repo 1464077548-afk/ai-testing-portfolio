@@ -195,11 +195,20 @@ class TestPaginationHeaders:
     def test_last_page_has_no_next(self):
         assert_pagination_headers(paginated(45, 20, page=3), per_page=20, page=3)
 
-    def test_empty_collection_is_zero_pages(self):
-        # 空集合时 GitLab 返回 X-Total-Pages=0；断言库不能按「至少 1 页」
-        # 去判，否则一个全新的空实例会让分页用例假红。
-        parsed = assert_pagination_headers(paginated(0, 20), per_page=20)
-        assert parsed["X-Total-Pages"] == 0
+    def test_empty_collection_reports_one_page(self):
+        # 19.0.1 实测：空结果集 X-Total=0 但 X-Total-Pages=1。
+        # 断言库若按 ceil(0/20)=0 判，新装实例的只读分页用例会假红。
+        headers = paginated(0, 20)
+        headers["X-Total-Pages"] = "1"
+        parsed = assert_pagination_headers(headers, per_page=20)
+        assert parsed["X-Total-Pages"] == 1
+
+    def test_empty_collection_with_many_pages_rejected(self):
+        # 放宽空集合只到「1 页」，不能把明显错乱的分页元信息也放过去。
+        headers = paginated(0, 20)
+        headers["X-Total-Pages"] = "7"
+        with pytest.raises(AssertionError, match="X-Total-Pages"):
+            assert_pagination_headers(headers, per_page=20)
 
     def test_missing_header_rejected(self):
         headers = paginated(45, 20)

@@ -291,7 +291,7 @@ def assert_pagination_headers(headers: Mapping[str, str],
     2. 数值头可解析为整数；
     3. X-Per-Page 与请求一致（服务端不能偷偷改页宽）；
     4. X-Page 回显当前页；
-    5. X-Total-Pages == ceil(X-Total / X-Per-Page)；
+    5. X-Total-Pages == ceil(X-Total / X-Per-Page)；X-Total=0 时 GitLab 仍回 1 页，属官方行为；
     6. 非末页时 X-Next-Page == X-Page + 1，末页时必须为空。
 
     「返回条数 <= per_page」不在这里判：数据不足一页时它恒真，
@@ -319,6 +319,11 @@ def assert_pagination_headers(headers: Mapping[str, str],
 
     expected_pages = (math.ceil(parsed["X-Total"] / parsed["X-Per-Page"])
                       if parsed["X-Per-Page"] else 0)
+    # GitLab 对空结果集仍返回 X-Total-Pages: 1（19.0.1 实测，/users 空查询可复现）。
+    # 新装的实例没有任何公开项目时就会出现这种响应；把它判 0 页会让本用例假红。
+    # 这里只接受 1，仍会拦住"0 条却给出 7 页"这类真正的分页元信息错乱。
+    if parsed["X-Total"] == 0 and parsed["X-Per-Page"] > 0:
+        expected_pages = 1
     if parsed["X-Total-Pages"] != expected_pages:
         raise AssertionError(
             f"X-Total={parsed['X-Total']} / X-Per-Page={parsed['X-Per-Page']} "
