@@ -39,6 +39,7 @@ _delprobe/
 .workbuddy/
 .tmp/
 .tmp-*
+.pat.tmp
 gitlab-qa/.tmp/
 
 # ---- Python ----

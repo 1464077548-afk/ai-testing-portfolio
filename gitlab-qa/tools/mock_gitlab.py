@@ -727,16 +727,18 @@ class Handler(BaseHTTPRequestHandler):
         # ---- 系统（无需鉴权，和真实 GitLab 一致）
         if path == "/version" and method == "GET":
             return self._send(200, {
-                "version": "17.5.0-ce", "revision": "mock-rev",
+                # 与 docs/openapi.lock.json 绑定的 19.0.1 对齐：mock 也跑契约
+                # 用例，版本号写旧会让报告里的「版本一致性」变成噪音。
+                "version": "19.0.1-ce", "revision": "mock-rev",
                 # 官方 API_Entities_Metadata 要求 kas 的四个字段齐全
-                "kas": {"enabled": False, "version": "17.5.0",
+                "kas": {"enabled": False, "version": "19.0.1",
                         "externalUrl": "", "externalK8sProxyUrl": ""},
                 "enterprise": False,
             })
         if path == "/metadata" and method == "GET":
             return self._send(200, {
-                "version": "17.5.0-ce", "revision": "mock-rev",
-                "kas": {"enabled": False, "version": "17.5.0",
+                "version": "19.0.1-ce", "revision": "mock-rev",
+                "kas": {"enabled": False, "version": "19.0.1",
                         "externalUrl": "", "externalK8sProxyUrl": ""},
                 "enterprise": False,
             })

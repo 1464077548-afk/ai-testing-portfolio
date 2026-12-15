@@ -74,8 +74,9 @@ def test_instance_version_is_recorded(gl):
     """把「拿哪版契约」和「测的哪版实例」并排写进报告。
 
     不在这里阻断：契约**文件**的版本校验由 CI 的 `--verify` 门禁负责，
-    而 CI 的 api job 目前仍起 17.5 实例。版本不一致时结果需要结合版本解读，
-    但报告里必须能看见这件事，不能让人拿 19.0.1 的结论去解释 17.5 的行为。
+    CI 的 api job（GitLab CI 与 GitHub Actions）都已钉在 19.0.1。这里仍不把
+    版本一致当门禁：换靶场调试时契约测试照样有意义，但报告里必须能看见
+    「拿 19.0.1 的契约测了哪个版本」，不能拿一版的结论去解释另一版的行为。
     """
     lock = load_lock()
     locked = str(lock.get("gitlab_version", "unknown"))

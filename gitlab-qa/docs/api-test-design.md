@@ -371,7 +371,7 @@ text = assert_error(resp, 409, "already exists")   # 失败时消息自带 URL/�
 ```text
 unit（每次提交，<2 分钟）
   ├─ python tools/contract_lock.py --verify --expect-version 19.0.1
-  └─ pytest tests/unit          # 89 条：断言库 43 + 规范门禁 8 + 框架自检
+  └─ pytest tests/unit          # 94 条：断言库 43 + 规范门禁 8 + 框架自检
 quarantine（每次提交）
   └─ python tools/flake.py --check-quarantine --verify-nodeids
 smoke（每次提交/PR，只读）
@@ -404,7 +404,7 @@ GitHub Actions（仓库根 `.github/workflows/ci.yml`，`working-directory: gitl
 |---|---|---|
 | 接口模块 / 测试函数 / 可执行用例 | 30 / 228 / **371** | `pytest tests/api --collect-only -q` |
 | 分层分布 | auth 27 / functional 146 / contract 30 / reliability 108 / data 56 / platform 4 | 按目录收集 |
-| 框架自检 | **89** 条（断言库 43 + 规范 8 + 框架/契约/YAML 自检） | `pytest tests/unit` |
+| 框架自检 | **94** 条（断言库 43 + 规范 8 + 框架/契约/YAML 自检） | `pytest tests/unit` |
 | 接口目录覆盖率 | 86 个手工目录端点 | `artifacts/coverage/api_coverage.md` |
 | 官方契约覆盖率 | 762 个可校验操作 | `artifacts/coverage/contract_coverage.md` |
 | 已知缺陷 | 5 个 xfail 用例函数 / 13 条可执行 xfail（含 2 条竞态，strict=False） | 用例清单「已知缺陷」面板 |

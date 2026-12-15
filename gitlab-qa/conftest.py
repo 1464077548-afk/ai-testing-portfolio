@@ -114,7 +114,7 @@ def pytest_configure(config: pytest.Config) -> None:
         "Python": f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
     }
     # 契约版本锁信息进 Allure 首页：报告里能直接看出这一轮是拿哪版
-    # 官方规范校验的，避免「19.0.1 的契约测了 17.5 的实例」没人发现。
+    # 官方规范校验的，避免「19.0.1 的契约测了别的版本实例」没人发现。
     try:
         _lock = load_lock()
         props["Contract.GitLabVersion"] = str(_lock.get("gitlab_version", "unknown"))
@@ -570,4 +570,3 @@ created = {"n": 0}
 def client(settings):
     created["n"] += 1
     return created
-

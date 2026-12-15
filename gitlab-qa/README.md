@@ -596,7 +596,7 @@ path 不以 `/` 开头、`{未知占位符}` 都直接抛错——**数据写坏
 
 ### 用例清单 `docs/test_case_inventory.html`
 
-- **409 个测试函数 / 616 条可执行用例**（参数化展开后），与 pytest 实收集逐条对账；
+- **414 个测试函数 / 621 条可执行用例**（参数化展开后），与 pytest 实收集逐条对账；
   其中接口层 228 个函数 / 371 条（按 auth/functional/contract/reliability/data/platform 分层统计）
 - 企业编号 `套件-模块-序号`（如 `API-AUTH-001`），全局唯一已校验
 - 每条含：标题、设计理由（docstring）、P0–P3 优先级、标记、真实可执行条数、
@@ -721,9 +721,10 @@ Allure 首页 Environment 显示 `Contract.*`，每条做过校验的用例挂
   `/projects/{id}/members` 把 `access_level` 写成 `string`，实际是 `integer`。
   这些是规范缺陷，由 `test_official_spec_defects_are_documented` 如实记录，
   不纳入门禁、不进基线。
-- 仓库根 `.github/workflows/ci.yml` 的 `api` job 仍起 `gitlab/gitlab-ce:17.5.0-ce.0`，
-  与契约锁的 19.0.1 不一致；本机实例是 19.0.1。版本不同时契约结果需结合版本
-  解读，`test_instance_version_is_recorded` 会把两个版本并排写进 Allure。
+- 契约锁、根 `.gitlab-ci.yml` 与 `.github/workflows/ci.yml` 的 `api` job 都已钉在
+  GitLab 19.0.1（GitHub 侧按镜像 digest 固定，避免 `latest` 随时间漂移）。
+  `test_instance_version_is_recorded` 仍会把「锁版本 / 实例实际版本」并排写进
+  Allure：换靶场时一眼能看出结论适用于哪版，而不是靠记忆。
 
 ### 接口层的完整规范
 

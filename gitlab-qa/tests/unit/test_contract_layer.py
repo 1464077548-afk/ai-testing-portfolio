@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import inspect
 import json
+import re
+from pathlib import Path
 
 import pytest
 from jsonschema import Draft4Validator
@@ -15,13 +17,16 @@ from jsonschema import Draft4Validator
 from gqa.contract import (
     BREACH_TAG,
     BUSINESS_TAG,
+    BusinessEntity,
     BusinessRuleViolation,
     ContractCoverage,
     ContractViolation,
     EndpointNotInSpec,
     MissingResponseSchema,
     ModelParseViolation,
+    NonEmptyText,
     OpenAPISpec,
+    Uuid,
     assert_contract,
     get_spec,
     normalize_request_path,
@@ -90,6 +95,8 @@ class TestRouting:
 
     def test_method_and_path_match(self):
         assert MINI_SPEC.match("GET", "/things").key == "GET /api/v4/things"
+        # HTTP 方法大小写不敏感：客户端传小写也必须命中同一条 operation
+        assert MINI_SPEC.match("get", "/things").key == "GET /api/v4/things"
         assert MINI_SPEC.match("GET", "/things/12").key == "GET /api/v4/things/{id}"
         assert MINI_SPEC.match("POST", "/things").key == "POST /api/v4/things"
         assert MINI_SPEC.match("GET", "http://h/api/v4/things/12").key == \
@@ -237,6 +244,26 @@ class TestSecondLayer:
             parse(CommitEntity, {"id": "not-a-sha", "title": "t"})
         assert BUSINESS_TAG in str(exc.value)
 
+    def test_uuid_and_non_empty_text_validators(self):
+        """Sha/Uuid/NonEmptyText 是第二层可复用的值校验器，不能是死代码。"""
+
+        class Probe(BusinessEntity):
+            token: Uuid
+            title: NonEmptyText
+
+        ok = parse(Probe, {
+            "token": "123e4567-e89b-12d3-a456-426614174000",
+            "title": "ok",
+        })
+        assert ok.title == "ok"
+        for bad in (
+            {"token": "not-a-uuid", "title": "ok"},
+            {"token": "123e4567-e89b-12d3-a456-426614174000", "title": "   "},
+        ):
+            with pytest.raises(ModelParseViolation) as exc:
+                parse(Probe, bad)
+            assert BUSINESS_TAG in str(exc.value)
+
     def test_two_failure_tags_are_distinct(self, fresh_cov):
         with pytest.raises(ContractViolation) as contract_exc:
             assert_contract([{"id": "1", "name": "a"}], method="GET",
@@ -247,6 +274,43 @@ class TestSecondLayer:
         assert BUSINESS_TAG in str(business_exc.value)
         assert BREACH_TAG not in str(business_exc.value)
         assert BUSINESS_TAG not in str(contract_exc.value)
+
+
+class TestFailureTaxonomy:
+    """Allure 分类必须和异常消息对得上：两类失败不能混成一个桶。"""
+
+    @staticmethod
+    def _categories() -> list[dict]:
+        path = Path(__file__).resolve().parents[2] / "allure" / "categories.json"
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    @staticmethod
+    def _first_match(categories: list[dict], message: str) -> int | None:
+        for i, cat in enumerate(categories):
+            if re.search(cat.get("messageRegex", ""), message):
+                return i
+        return None
+
+    def test_real_failure_messages_are_classified_by_first_two_rules(self, fresh_cov):
+        """用真实异常消息匹配 categories.json，而不是只锁类名。
+
+        Allure 按数组顺序取第一条命中的分类：头两条写反、正则写错，
+        都会让「业务值不对」被报告成「契约破坏」，归因就失效了。
+        """
+        with pytest.raises(ContractViolation) as contract_exc:
+            assert_contract([{"id": "1", "name": "a"}], method="GET",
+                            path="/things", status=200, spec=MINI_SPEC)
+        with pytest.raises(BusinessRuleViolation) as business_exc:
+            require(False, "id 应为正数")
+
+        cats = self._categories()
+        assert "契约破坏" in cats[0]["name"]
+        assert "业务逻辑" in cats[1]["name"]
+        assert self._first_match(cats, str(contract_exc.value)) == 0
+        assert self._first_match(cats, str(business_exc.value)) == 1
+        # 交叉不命中：业务失败不能被归成契约破坏，反之亦然
+        assert not re.search(cats[0]["messageRegex"], str(business_exc.value))
+        assert not re.search(cats[1]["messageRegex"], str(contract_exc.value))
 
 
 class TestOfficialPatches:
