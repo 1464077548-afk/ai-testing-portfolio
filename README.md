@@ -16,7 +16,7 @@
 
 | 目录 | 定位 | 关键技术 | 状态 |
 |---|---|---|---|
-| [`gitlab-qa/`](gitlab-qa/) | **主工程**：面向真实 GitLab CE 的企业级测试框架 | pytest · requests · Playwright · Allure · 双平台 CI | 7 层、616 条可执行用例（接口 371） |
+| [`gitlab-qa/`](gitlab-qa/) | **主工程**：面向真实 GitLab CE 的企业级测试框架 | pytest · requests · Playwright · Allure · 双平台 CI | 7 层、621 条可执行用例（接口 371） |
 | [`gitlab-ce/`](gitlab-ce/) | 被测靶场：一条命令部署 GitLab CE | Docker · PowerShell 自动化 | 8 阶段一键部署 |
 | [`api-lab/`](api-lab/) | 接口测试基本功练手：分页/契约/鉴权/flaky | pytest · 契约测试 · 内建伪服务 | 可离线运行 |
 | [`rag-eval/`](rag-eval/) | RAG 评测：AI 应用怎么测 | 检索/生成指标 · 回归基线 | 实验性 |
