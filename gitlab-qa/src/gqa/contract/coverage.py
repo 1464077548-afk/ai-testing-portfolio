@@ -60,10 +60,11 @@ class ContractCoverage:
             self.validated[key] += 1
 
     def record_known_gaps(self, key: str, count: int) -> None:
-        """登记命中偏差基线的错误条数。
+        """登记「被当作文档缺口放行」的错误条数。
 
-        这些错误照样进了 Allure 附件，只是归成「官方文档缺口」而非
-        「接口违约」。计数单独留一列，方便日后推动上游修文档。
+        正式流程里文档缺陷已在入库前由受锁补丁修正，这里恒为 0。
+        保留计数器与报告列，是为了让意外出现的豁免暴露出来——
+        它一旦非 0，说明有人在运行时偷偷放宽了校验。
         """
         if count <= 0:
             return
@@ -144,7 +145,7 @@ class ContractCoverage:
             f"本轮校验通过 {report['validated_endpoints']}）",
             f"调用覆盖 {report['call_rate']:.1%}，"
             f"契约破坏端点 {report['breached_endpoints']} 个，"
-            f"已知官方文档缺口 {report['known_gap_errors']} 项（已登记基线），"
+            f"运行时豁免 {report['known_gap_errors']} 项（文档缺陷由受锁补丁在入库前修正），"
             f"规范外调用 {len(report['out_of_spec_calls'])} 类",
         ]
 
@@ -170,7 +171,7 @@ class ContractCoverage:
             f"- 本轮**完成契约基准校验**：**{report['validated_endpoints']}**"
             f"（{report['coverage_rate']:.1%}）",
             f"- 契约破坏端点：**{report['breached_endpoints']}**",
-            f"- 已知官方文档缺口（受锁保护的基线豁免，不阻断）："
+            f"- 运行时豁免（应为 0；文档缺陷由受锁补丁在入库前修正）："
             f"**{report['known_gap_errors']}** 项 / {len(report['known_gap_endpoints'])} 个端点",
             "",
             "> 口径：分母只取官方定义了 2xx JSON 响应 Schema 的操作。"
@@ -195,9 +196,9 @@ class ContractCoverage:
 
         gaps = report["raw"]["known_gaps"]
         if gaps:
-            lines += ["", "## 已知官方文档缺口（基线豁免）", "",
-                      "校验**始终执行**，这些错误只是被归类为「文档写错」而非「接口违约」。"
-                      "基线绑死 spec sha256、自身哈希写进版本锁，扩大豁免范围会被 CI 拦下。", "",
+            lines += ["", "## 运行时豁免错误（不应发生）", "",
+                      "出现在这里说明有错误被当作文档缺口放行。正式的文档缺陷已在契约入库前"
+                      "由 `docs/openapi-patches.json` 修正，运行时应当是零豁免。", "",
                       "| 端点 | 缺口错误数 |", "| --- | --- |"]
             for key in sorted(gaps):
                 lines.append(f"| `{key}` | {gaps[key]} |")

@@ -259,9 +259,11 @@ text = assert_error(resp, 409, "already exists")   # 失败时消息自带 URL/�
 
 ## 7. 契约策略：只有一套 Schema
 
-- **来源唯一**：GitLab 官方 OpenAPI（`docs/openapi_v2_19.0.1.yaml` → 运行时 JSON），
-  版本锁 `docs/openapi.lock.json` 固定哈希/指纹/版本；偏差基线
-  `docs/contract-waivers.json` 只豁免「官方文档自身写错」的字段，且绑死规范哈希。
+- **来源唯一**：GitLab 官方 OpenAPI（`docs/openapi_v2_19.0.1.yaml` →
+  `docs/openapi-upstream.json` → 加受评审补丁 → 运行时 JSON）。
+  版本锁 `docs/openapi.lock.json` 固定原文哈希、补丁哈希、运行时哈希与规范指纹，
+  CI 从原文重算补丁并要求逐字节一致。官方文档自身写错的字段在**入库前**修正，
+  运行时零豁免、零缺口；补丁只改实测命中的 5 个可空字段的 `type`。
 - **两层校验**：第一层 `assert_response_contract`（不可跳过，破坏即阻断）；
   第二层 `parse` + `require` 做业务值断言。失败分别归类为 `[CONTRACT BREACH]`
   和 `[BUSINESS BUG]`。
@@ -519,7 +521,9 @@ def test_<动作>_<预期>(data_factory, gl, a_project):
   `test_api_standards.py` 的 `LAYERS` → 在本文件第 2 节补一行；
 - 新增允许的 `sleep`：在 `ALLOWED_SLEEP` 写文件 + **为什么必须睡**；
   能用轮询解决的不要加；
-- 豁免某条规范：不允许「关掉检查」，只能改判据并在本文档与测试注释里说明理由。
+- 调整某条规范：不允许「关掉检查」。改契约判据必须走
+  `docs/openapi-patches.json` 的评审流程（原文 + 补丁 + 哈希三重锁），
+  改测试判据则在本文件与测试注释里写明实测依据。
 
 **评审时只看三件事**：这条用例守的行为是否明确、期望值是否有实测依据、
 失败时能否定位。其余交给门禁。

@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "spec_gitlab_version": "19.0.1",
+  "upstream_sha256": "915563023453b6ab645496921a2af4a0d0f4e82106d005b28721c331b6d6a520",
+  "note": "官方 openapi_v2.yaml 由 rake 自动生成，未把可空字段声明为联合类型。实测 GitLab 19.0.1 的 GET /projects 响应中，description / avatar_url / readme_url / namespace.parent_id / namespace.avatar_url 在未填写时返回 null。这里只修正实测命中的两个 definition 的五个字段，改法是把 type 扩成 [原类型, \"null\"]。required 不变、枚举不变、其它 definition 一律不动；上游修复文档后补丁会因 from 值不匹配而失败，必须重新评审。本文件与 upstream JSON 的哈希都写进 openapi.lock.json，CI 每次从原文重算运行时契约并比对。",
+  "patches": [
+    {
+      "id": "nullable-basic-project-fields",
+      "reason": "GET /api/v4/projects 的 200 schema 指向 BasicProjectDetails。实测 100 个项目：description null 100 个、avatar_url null 100 个、readme_url null 44 个。官方把三者声明为 string，导致第一层校验大面积假红。",
+      "evidence": "http://localhost:8929/api/v4/projects?per_page=100（GitLab 19.0.1, root PAT）",
+      "operations": [
+        {
+          "op": "replace_type",
+          "path": "/definitions/API_Entities_BasicProjectDetails/properties/description/type",
+          "from": "string",
+          "to": ["string", "null"]
+        },
+        {
+          "op": "replace_type",
+          "path": "/definitions/API_Entities_BasicProjectDetails/properties/avatar_url/type",
+          "from": "string",
+          "to": ["string", "null"]
+        },
+        {
+          "op": "replace_type",
+          "path": "/definitions/API_Entities_BasicProjectDetails/properties/readme_url/type",
+          "from": "string",
+          "to": ["string", "null"]
+        }
+      ]
+    },
+    {
+      "id": "nullable-namespace-basic-fields",
+      "reason": "BasicProjectDetails.namespace 指向 NamespaceBasic。实测 100 个项目：parent_id null 100 个、avatar_url null 7 个。官方分别声明为 integer / string。",
+      "evidence": "http://localhost:8929/api/v4/projects?per_page=100（GitLab 19.0.1, root PAT）",
+      "operations": [
+        {
+          "op": "replace_type",
+          "path": "/definitions/API_Entities_NamespaceBasic/properties/parent_id/type",
+          "from": "integer",
+          "to": ["integer", "null"]
+        },
+        {
+          "op": "replace_type",
+          "path": "/definitions/API_Entities_NamespaceBasic/properties/avatar_url/type",
+          "from": "string",
+          "to": ["string", "null"]
+        }
+      ]
+    }
+  ]
+}

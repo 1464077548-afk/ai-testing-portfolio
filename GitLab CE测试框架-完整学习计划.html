@@ -773,8 +773,9 @@ tbody tr:nth-child(even){background:#fbfcfd}
     两套描述同源却各自演进，常常互相"放行"——本地模型 lax 模式把 <code>"1"</code> 转成 <code>1</code>，
     手写 schema 又没跟上官方变更，结果上游真的漂移了测试还是绿的。<br>
     现在的做法：<b>结构严格性只由官方契约一处负责</b>（版本锁 + CI 门禁防它偷改），
-    Pydantic 退回纯业务断言角色。官方文档自身的可空字段缺口，用受版本锁保护的偏差基线精确登记，
-    校验照跑、错误一条不少进报告，只是命中基线时归类为"已知文档缺口"而非契约破坏。
+    Pydantic 退回纯业务断言角色。官方文档自身写错的可空字段，在契约入库前由受版本锁保护的
+    <code>openapi-patches.json</code> 修正：官方原文、补丁、生成的运行时契约三层哈希都进锁，
+    CI 从原文重算并要求逐字节一致。运行时零豁免、零缺口，任何 schema 错误都是契约破坏。
   </div>
 
   <h3><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8"/></svg>五 · UI 层为什么"少而准"</h3>
@@ -1051,7 +1052,7 @@ def project(api):
         <tbody>
           <tr><td>第一层 · 基准</td><td><code>jsonschema</code><br/>官方 OpenAPI</td><td>响应是否符合官方 Schema（版本锁定）</td><td><b>类型漂移</b>、字段缺失、枚举越界</td></tr>
           <tr><td>第二层 · 业务</td><td><code>pydantic</code></td><td>依赖字段的值是否合理（Sha/Uuid/非空）</td><td>结构合规但值不对</td></tr>
-          <tr><td>门禁 · 契约本身</td><td>版本锁 + CI</td><td>契约文件 sha256 / 指纹 / 偏差基线未被偷改</td><td>基准被静默放宽</td></tr>
+          <tr><td>门禁 · 契约本身</td><td>版本锁 + CI</td><td>运行时契约哈希 / 官方原文哈希 / 补丁哈希 / 指纹 / 重算一致</td><td>基准或补丁被静默放宽</td></tr>
         </tbody>
       </table>
 

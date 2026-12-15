@@ -134,7 +134,8 @@ class State:
             "last_activity_at": created,
             # 官方 BasicProjectDetails -> NamespaceBasic 要求这 8 个字段。
             # avatar_url / parent_id 在「没有头像 / 顶级命名空间」时是 null，
-            # 这与真实 GitLab 一致，由契约偏差基线按文档缺陷归类。
+            # 这与真实 GitLab 一致；官方 schema 的声明错误已由
+            # docs/openapi-patches.json 在入库前修正，运行时不需要任何豁免。
             "namespace": {
                 "id": 10, "name": "qa-org", "path": "qa-org", "kind": "group",
                 "full_path": "qa-org", "parent_id": None,

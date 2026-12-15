@@ -31,7 +31,12 @@ from gqa.contract import (
     CommitEntity,
     ProjectEntity,
 )
-from gqa.contract.waivers import classify
+from gqa.contract.patches import (
+    PatchError,
+    apply_patches,
+    canonical_json,
+    load_patches,
+)
 
 MINI_SPEC = OpenAPISpec({
     "swagger": "2.0",
@@ -170,7 +175,7 @@ class TestFirstLayer:
         assert fresh_cov.breached
 
     def test_enum_and_required_are_not_waived(self, fresh_cov):
-        # 枚举越界、必填缺失都不在偏差基线内，必须阻断
+        # 零豁免：枚举越界、必填缺失一律阻断
         with pytest.raises(ContractViolation):
             assert_contract(
                 [{"id": 1, "name": "a", "state": "unknown"}],
@@ -182,14 +187,16 @@ class TestFirstLayer:
                 method="GET", path="/things", status=200, spec=MINI_SPEC,
             )
 
-    def test_known_doc_gap_does_not_block_but_is_visible(self, fresh_cov):
-        r = assert_contract(
-            [{"id": 1, "name": "a", "description": None, "state": "open"}],
-            method="GET", path="/things", status=200, spec=MINI_SPEC,
-        )
-        assert r.passed
-        assert len(r.known_gaps) == 1 and "KNOWN DOC GAP" in r.known_gaps[0]
-        assert fresh_cov.known_gaps[r.endpoint] == 1
+    def test_null_without_patch_is_contract_breach(self, fresh_cov):
+        # 零豁免：MINI_SPEC 没打补丁，description 声明 string，
+        # 收到 null 就是契约破坏，不再有「已知文档缺口」这条退路。
+        with pytest.raises(ContractViolation) as exc:
+            assert_contract(
+                [{"id": 1, "name": "a", "description": None, "state": "open"}],
+                method="GET", path="/things", status=200, spec=MINI_SPEC,
+            )
+        assert BREACH_TAG in str(exc.value)
+        assert "description" in str(exc.value)
 
     def test_endpoint_not_in_spec_is_not_silently_skipped(self, fresh_cov):
         with pytest.raises(EndpointNotInSpec) as exc:
@@ -242,29 +249,83 @@ class TestSecondLayer:
         assert BUSINESS_TAG not in str(contract_exc.value)
 
 
-class TestWaiverNarrowness:
-    def test_waiver_only_covers_null_vs_declared_type(self):
-        schema = {
-            "type": "object",
-            "required": ["name"],
-            "properties": {
-                "description": {"type": "string"},
-                "id": {"type": "integer"},
-                "state": {"enum": ["a", "b"]},
-            },
-        }
-        errs = list(Draft4Validator(schema).iter_errors(
-            {"description": None, "id": "1", "state": "x"}))
-        breaches, gaps = classify(errs)
-        assert len(gaps) == 1 and "description" in gaps[0]
-        # 另外三项都没被基线吃掉：required 缺失、id 类型漂移、枚举越界
-        assert len(breaches) == 3
+class TestOfficialPatches:
+    """补丁本身也要能被红：改错了必须挡住，绝不能静默放宽。"""
 
-    def test_required_missing_is_never_waived(self):
-        errs = list(Draft4Validator(
-            {"type": "object", "required": ["name"]}).iter_errors({}))
-        breaches, gaps = classify(errs)
-        assert len(breaches) == 1 and not gaps
+    def test_real_patches_are_applied_to_runtime_spec(self):
+        import gqa.contract.spec as spec_mod
+
+        upstream, doc = load_patches()
+        runtime = apply_patches(upstream, doc)
+        assert runtime != upstream
+        assert canonical_json(runtime) == spec_mod.SPEC_PATH.read_bytes()
+        assert runtime["definitions"]["API_Entities_BasicProjectDetails"] \
+            ["properties"]["description"]["type"] == ["string", "null"]
+        assert runtime["definitions"]["API_Entities_NamespaceBasic"] \
+            ["properties"]["parent_id"]["type"] == ["integer", "null"]
+        # required 没被顺手删掉：补丁只改 type，不动别处
+        assert "description" in runtime["definitions"] \
+            ["API_Entities_BasicProjectDetails"]["required"]
+
+    def test_patch_requires_exact_from_value(self):
+        doc = {
+            "schema_version": 1,
+            "patches": [{"id": "bad", "operations": [{
+                "op": "replace_type",
+                "path": "/definitions/Thing/properties/name/type",
+                "from": "integer",  # 实际是 string
+                "to": ["string", "null"],
+            }]}],
+        }
+        with pytest.raises(PatchError, match="目标值已变化"):
+            apply_patches({"definitions": {"Thing": {
+                "properties": {"name": {"type": "string"}}}}}, doc)
+
+    def test_unsupported_operation_is_rejected(self):
+        doc = {"schema_version": 1, "patches": [{"id": "bad", "operations": [{
+            "op": "remove", "path": "/definitions/Thing",
+        }]}]}
+        with pytest.raises(PatchError, match="不支持的操作"):
+            apply_patches({"definitions": {"Thing": {}}}, doc)
+
+    def test_tampered_upstream_is_detected(self, tmp_path, monkeypatch):
+        import gqa.contract.spec as spec_mod
+
+        docs = tmp_path / "docs"
+        docs.mkdir()
+        upstream = {"swagger": "2.0", "info": {"version": "v4"},
+                    "definitions": {"Thing": {"properties": {"name": {"type": "string"}}}},
+                    "paths": {"/api/v4/x": {"get": {"responses": {
+                        "200": {"schema": {"type": "object"}}}}}}}
+        doc = {"schema_version": 1, "spec_gitlab_version": "19.0.1",
+               "upstream_sha256": "",
+               "patches": [{"id": "nullable-name", "operations": [{
+                   "op": "replace_type",
+                   "path": "/definitions/Thing/properties/name/type",
+                   "from": "string", "to": ["string", "null"],
+               }]}]}
+        up = docs / "openapi-upstream.json"
+        up.write_bytes(canonical_json(upstream))
+        doc["upstream_sha256"] = __import__("hashlib").sha256(up.read_bytes()).hexdigest()
+        pf = docs / "openapi-patches.json"
+        pf.write_text(json.dumps(doc), encoding="utf-8")
+        runtime = apply_patches(upstream, doc)
+        sf = docs / "gitlab-openapi.json"
+        sf.write_bytes(canonical_json(runtime))
+        lock = spec_mod.build_lock(
+            runtime, gitlab_version="19.0.1", source_ref="v19.0.1-ee",
+            json_path=sf, yaml_path=None, upstream_path=up, patches_path=pf,
+        )
+        lf = docs / "openapi.lock.json"
+        lf.write_text(json.dumps(lock), encoding="utf-8")
+        monkeypatch.setattr(spec_mod, "ROOT", tmp_path)
+        monkeypatch.setattr(spec_mod, "SPEC_PATH", sf)
+        monkeypatch.setattr(spec_mod, "LOCK_PATH", lf)
+        assert spec_mod.verify_lock(expect_version="19.0.1") == []
+
+        up.write_bytes(canonical_json({**upstream, "info": {"version": "v5"}}))
+        problems = spec_mod.verify_lock(expect_version="19.0.1")
+        assert any("官方原文" in p for p in problems)
 
 
 class TestCoverage:

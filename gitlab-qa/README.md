@@ -38,7 +38,7 @@ python tools/run.py --suite smoke --base-url https://gitlab.com --open
 src/gqa/
   settings.py       配置加载：环境变量 > .env > 默认值
   contract/         官方 OpenAPI 契约层（框架内唯一的 Schema 来源）：
-                    版本锁 / 路由匹配 / 两层校验 / 偏差基线 / 覆盖率
+                    版本锁 / 路由匹配 / 两层校验 / 可审计补丁 / 覆盖率
   api/client.py     HTTP 客户端：重试、日志、错误分类
   api/resources.py  资源门面：projects / issues / users 语义化封装
   api/assertions.py 断言层：状态码/错误体/分页头/字段类型统一判定
@@ -633,16 +633,21 @@ OpenAPI 规范**（Swagger 2.0）当基准。
 | 文件 | 作用 |
 | --- | --- |
 | `docs/openapi_v2_19.0.1.yaml` | 官方源存档（`v19.0.1-ee`，875 路径 / 1125 操作） |
-| `docs/gitlab-openapi.json` | 运行时读取的 JSON（比每次解析 2.3MB YAML 快一个数量级） |
-| `docs/openapi.lock.json` | 绑定版本 + 文件 sha256 + 规范指纹 + 偏差基线哈希 |
-| `docs/contract-waivers.json` | 已登记的官方文档缺口基线 |
+| `docs/openapi-upstream.json` | 官方原文 JSON（由上面的 YAML 原样转出，只读） |
+| `docs/openapi-patches.json` | 人工评审过的窄补丁：只改实测命中的可空字段 `type`，带改动前的精确值 |
+| `docs/gitlab-openapi.json` | 运行时契约 = 官方原文 + 补丁，确定性生成（比解析 YAML 快一个数量级） |
+| `docs/openapi.lock.json` | 绑定版本 + 规范指纹 + 原文哈希 + 补丁哈希 + 运行时契约哈希 |
 
 CI 每条流水线的第一步先跑：`python tools/contract_lock.py --verify --expect-version 19.0.1`
 （GitHub Actions 的 `unit` job、GitLab CI 的 `unit` job 都有）。
-它校验契约文件哈希、路径/操作/definition 数、绑定版本、偏差基线哈希；
+它校验运行时契约哈希、路径/操作/definition 数、绑定版本、原文哈希、补丁哈希，
+并**从官方原文重新应用补丁**，要求结果与运行时契约逐字节一致；
 任一项不符直接红——契约是流水线基准，不允许静默变更。
-换版本要人工评审后执行 `python tools/contract_lock.py --fetch --version <版本>`，
-脚本会重新下载、转成 JSON 并重建锁。
+换版本或改补丁要人工评审后执行
+`python tools/contract_lock.py --fetch --version <版本>`（可加 `--offline`
+复用仓库里的源 YAML），脚本会重新下载、应用补丁并重建锁。
+上游若已修复文档，补丁的 `from` 值不再匹配，脚本会失败并要求重新评审，
+绝不会在已经正确的 schema 上重复打补丁。
 
 ### 两层校验
 
@@ -681,18 +686,23 @@ require(ep.id > 0, "项目 id 必须为正整数")
 两份描述并存时，它们迟早会互相矛盾；而矛盾的那一次，通常是手写的那份在
 按「我方想象」放行，官方契约那份在报警。去掉手写那份，报警才值得信。
 
-### 偏差基线（为什么不直接全绿）
+### 可审计补丁（为什么不直接全绿）
 
 官方 `openapi_v2` 由 rake 自动生成，实测 19.0.1 把可空字段写成单一类型：
 `description` / `avatar_url` / `readme_url` 返回 `null` 但 schema 写 `string`，
-`namespace.parent_id` 同理写 `integer`。直接拿原始 Schema 校验会红一片，
-而红的全是**文档缺陷**，不是接口违约。
+`namespace.parent_id` / `namespace.avatar_url` 同理写成 `integer` / `string`。
+直接拿原始 Schema 校验会红一片，而红的全是**文档缺陷**，不是接口违约。
 
-处理方式不是放宽 Schema，而是 `docs/contract-waivers.json`：
-校验始终执行、所有错误完整进 Allure 附件与覆盖率报告，命中基线只改变归类。
-规则按字段精确匹配且实际值必须为 `null`；`required` 缺失、枚举越界、
-非 null 的类型漂移一律不豁免。基线自身哈希写进版本锁、基线绑死
-`spec_sha256`，换规范自动失效，偷偷扩大豁免范围会被 CI 拦下。
+处理方式不是运行时豁免，而是把修正做进契约入库流程：
+
+1. `docs/openapi-upstream.json` 保存官方原文，一行不改，哈希进锁；
+2. `docs/openapi-patches.json` 登记 5 处 `replace_type`，每处带改动前的精确值
+   ——字段不存在或值被改过都直接失败；`required`、枚举、其它 definition 一律不动；
+3. `docs/gitlab-openapi.json` 由前两者确定性生成，CI 每次重算并逐字节比对。
+
+所以运行时**零豁免**：第一层所有 schema 错误一律是契约破坏并阻断流水线。
+没有实测依据的文档缺陷（如 `/projects/{id}/issues` 的 object/array 写反）不擅自打补丁，
+由 `test_official_spec_defects_are_documented` 如实列进报告。
 
 ### 契约覆盖率
 

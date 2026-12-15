@@ -3,7 +3,7 @@
   "source_url": "https://gitlab.com/api/v4/projects/gitlab-org%2Fgitlab/repository/files/doc%2Fapi%2Fopenapi%2Fopenapi_v2.yaml/raw?ref=v19.0.1-ee",
   "source_ref": "v19.0.1-ee",
   "gitlab_version": "19.0.1",
-  "sha256": "915563023453b6ab645496921a2af4a0d0f4e82106d005b28721c331b6d6a520",
+  "sha256": "1e90dac32f1368bf6f0e2d4b0de3cb1e14410b20cbb355419ba7e25e75615276",
   "path_count": 875,
   "operation_count": 1125,
   "definition_count": 682,
@@ -12,5 +12,9 @@
   "swagger": "2.0",
   "source_yaml": "docs/openapi_v2_19.0.1.yaml",
   "source_yaml_sha256": "d1f4baaad0275537eaed7819c91f5102eaa5d8cccea50dc399df71795530bc00",
-  "waivers_sha256": "2ce5682a1f4041c4ac4ab1c2df28bb9e06fcb4e1558977d3f5d772bd56420dbe"
+  "upstream_file": "docs/openapi-upstream.json",
+  "upstream_sha256": "915563023453b6ab645496921a2af4a0d0f4e82106d005b28721c331b6d6a520",
+  "patches_file": "docs/openapi-patches.json",
+  "patches_sha256": "5a3149f8143fb4802828b312ca1fa5c8570d4fdfd2b81e67bbbd8b71e14a34e3",
+  "patch_count": 5
 }

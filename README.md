@@ -65,8 +65,8 @@ python tools/run.py --suite all --mock
   稳定 / 持续失败 / 抖动 / 无有效数据），不是单次结果。
 - **单一契约真源**。响应结构只看官方 OpenAPI（锁定 GitLab 19.0.1 的版本 + sha256 + 规范指纹），
   没有本地手写 schema 那套"两套描述互相放行"的灰色地带；`[CONTRACT BREACH]`（契约破坏）与
-  `[BUSINESS BUG]`（值不对）在 Allure 里精确分流。官方文档自身的可空字段缺口，用受版本锁保护的
-  偏差基线精确登记——校验照跑、错误照报，只是改变归类，不静默放宽基准。
+  `[BUSINESS BUG]`（值不对）在 Allure 里精确分流。官方文档自身写错的可空字段，由受版本锁保护的
+  `openapi-patches.json` 在入库前修正，CI 从官方原文重算运行时契约；运行时零豁免、零缺口。
 - **规范写成测试**。用例必须落在 auth/functional/contract/reliability/data/platform 六层目录，
   带 docstring 与 allure 四件套，禁止裸 `requests`/`jsonschema`、禁止硬编码本机地址——
   这些约束由 `tests/unit/test_api_standards.py` 强制，新增用例不合规矩立刻红。

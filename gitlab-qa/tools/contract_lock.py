@@ -25,6 +25,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from gqa.contract.patches import (  # noqa: E402
+    PATCHES_PATH,
+    UPSTREAM_PATH,
+    PatchError,
+    apply_patches,
+    canonical_json,
+)
 from gqa.contract.spec import (  # noqa: E402
     LOCK_PATH,
     SOURCE_URL_TMPL,
@@ -92,36 +99,39 @@ def do_fetch(version: str, offline: bool) -> int:
         print("[fetch] 解析结果缺少 paths，已中止", file=sys.stderr)
         return 1
 
-    # JSON 落盘：运行时读 JSON 比每次解析 2.3MB YAML 快一个数量级。
-    SPEC_PATH.write_text(
-        json.dumps(spec, ensure_ascii=False, separators=(",", ":")),
-        encoding="utf-8",
-    )
+    # 先原样落盘官方 JSON（运行时读 JSON 比每次解析 2.3MB YAML 快一个数量级），
+    # 再把人工评审过的补丁应用上去生成运行时契约。原文单独留档并进锁，
+    # CI 才能复算「原文 + 补丁 == 运行时契约」，防止补丁被偷偷扩大。
+    UPSTREAM_PATH.write_bytes(canonical_json(spec))
+    try:
+        patches = json.loads(PATCHES_PATH.read_text(encoding="utf-8"))
+        upstream_sha = hashlib.sha256(UPSTREAM_PATH.read_bytes()).hexdigest()
+        if patches.get("spec_gitlab_version") != version:
+            raise PatchError(
+                f"补丁绑定的版本 {patches.get('spec_gitlab_version')!r} "
+                f"与本次拉取的 {version!r} 不一致"
+            )
+        if patches.get("upstream_sha256") != upstream_sha:
+            raise PatchError(
+                f"补丁绑定的 upstream_sha256 与本次拉取的原文不一致："
+                f"{patches.get('upstream_sha256')} != {upstream_sha}。"
+                "上游文档可能已更新，请重新评审补丁。"
+            )
+        runtime = apply_patches(spec, patches)
+    except (OSError, ValueError, PatchError) as exc:
+        print(f"[fetch] 补丁校验失败：{exc}", file=sys.stderr)
+        return 1
+    SPEC_PATH.write_bytes(canonical_json(runtime))
+
     lock = build_lock(
-        spec,
+        runtime,
         gitlab_version=version,
         source_ref=f"v{version}-ee",
         json_path=SPEC_PATH,
         yaml_path=target,
+        upstream_path=UPSTREAM_PATH,
+        patches_path=PATCHES_PATH,
     )
-    # 偏差基线绑死本次契约的 sha256：换一版规范就自动失效，
-    # 不能拿旧基线去豁免新规范下的错误。
-    waivers_path = DOCS / "contract-waivers.json"
-    if waivers_path.is_file():
-        try:
-            w = json.loads(waivers_path.read_text(encoding="utf-8"))
-            if w.get("spec_sha256") != lock["sha256"]:
-                print("[fetch] 偏差基线绑定的 spec_sha256 与新契约不一致，"
-                      "请重新评审 docs/contract-waivers.json", file=sys.stderr)
-                return 1
-            if w.get("spec_gitlab_version") != version:
-                print("[fetch] 偏差基线绑定的 GitLab 版本与新契约版本不一致",
-                      file=sys.stderr)
-                return 1
-        except (OSError, ValueError) as exc:
-            print(f"[fetch] 偏差基线不可解析：{exc}", file=sys.stderr)
-            return 1
-        lock["waivers_sha256"] = hashlib.sha256(waivers_path.read_bytes()).hexdigest()
 
     LOCK_PATH.write_text(
         json.dumps(lock, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
@@ -130,7 +140,9 @@ def do_fetch(version: str, offline: bool) -> int:
     print(f"[fetch] 路径 {lock['path_count']} / 操作 {lock['operation_count']} / "
           f"definition {lock['definition_count']} / "
           f"可契约校验 {lock['contractable_operations']}")
-    print(f"[fetch] sha256 {lock['sha256']}")
+    print(f"[fetch] 官方原文 sha256 {lock['upstream_sha256']}")
+    print(f"[fetch] 已应用补丁 {lock['patch_count']} 处（docs/openapi-patches.json）")
+    print(f"[fetch] 运行时契约 sha256 {lock['sha256']}")
     print(f"[fetch] 锁文件 {LOCK_PATH.name} 已更新（GitLab {version}）")
     return 0
 

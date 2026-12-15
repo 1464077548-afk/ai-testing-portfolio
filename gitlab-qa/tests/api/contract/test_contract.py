@@ -41,13 +41,14 @@ LOCKED_VERSION = "19.0.1"
 
 @allure.epic("契约")
 @allure.feature("版本锁")
-@allure.story("官方契约与偏差基线未被静默改动")
+@allure.story("官方契约、补丁原文与版本绑定未被静默改动")
 @allure.severity(allure.severity_level.BLOCKER)
 def test_official_contract_is_locked():
     """CI 门禁的同款校验，在测试层再兜一次。
 
-    校验四件事：契约文件 sha256、规范指纹（路径/操作/definition 数）、
-    绑定版本、偏差基线文件哈希。任何一项不符都是「有人换了基准没评审」。
+    校验五件事：运行时契约 sha256、规范指纹（路径/操作/definition 数）、
+    绑定版本、官方原文哈希、补丁文件哈希，并从原文重算补丁验证逐字节一致。
+    任何一项不符都是「有人换了基准没评审」。
     """
     problems = verify_lock(expect_version=LOCKED_VERSION)
     assert problems == [], "契约版本锁未通过：\n" + "\n".join(problems)
@@ -57,7 +58,9 @@ def test_official_contract_is_locked():
         f"spec sha256: {lock['sha256']}\n"
         f"路径 {lock['path_count']} / 操作 {lock['operation_count']} / "
         f"可契约校验 {lock['contractable_operations']}\n"
-        f"偏差基线 sha256: {lock.get('waivers_sha256', '（无）')}",
+        f"官方原文 sha256: {lock.get('upstream_sha256', '（无）')}\n"
+        f"已评审补丁 {lock.get('patch_count', 0)} 处，哈希："
+        f"{lock.get('patches_sha256', '（无）')}",
         name="契约版本锁", attachment_type=allure.attachment_type.TEXT,
     )
 
@@ -109,11 +112,7 @@ def test_project_list_two_layers(gl, a_project):
         # 不可跳过：没有 skip/enabled/strict 开关，端点不在规范里也会红。
         result = assert_response_contract(resp, "GET", "/projects")
         assert result.passed
-        if result.known_gaps:
-            allure.attach(
-                "\n".join(result.known_gaps), name="已登记的官方文档缺口",
-                attachment_type=allure.attachment_type.TEXT,
-            )
+        assert not result.known_gaps, "运行时不应再有豁免，文档缺陷已在入库前打补丁修正"
 
     with allure.step("第二层：Pydantic 业务对象与值断言"):
         items = resp.json_data
@@ -130,7 +129,7 @@ def test_project_list_two_layers(gl, a_project):
 
     allure.attach(
         f"端点：{result.endpoint}\n校验项目数：{len(items[:10])}\n"
-        f"契约破坏：{result.error_count}\n已登记文档缺口：{len(result.known_gaps)}",
+        f"契约破坏：{result.error_count}\n运行时豁免：{len(result.known_gaps)}（零豁免）",
         name="两层校验结果", attachment_type=allure.attachment_type.TEXT,
     )
 
@@ -188,13 +187,15 @@ def test_repository_official_contract(gl, a_project):
 
 @allure.epic("契约")
 @allure.feature("官方规范质量")
-@allure.story("已发现的规范缺陷如实记录，不静默豁免")
+@allure.story("未纳入补丁的规范缺陷如实记录")
 @allure.severity(allure.severity_level.NORMAL)
 def test_official_spec_defects_are_documented():
     """只读观测：把官方 schema 自身写错的地方列进报告。
 
-    这些不是被测接口的违约，所以不计入门禁、不进偏差基线。
-    但也不能装作没看见——否则「官方契约」四个字就成了免检金牌。
+    这些地方官方文档确实写错了，但本轮没测到受影响端点，没有实测依据
+    就不擅自打补丁——补丁只能修「实测命中」的字段。它们既不在补丁里，
+    也没有豁免基线兜底；将来相关端点纳入契约校验时会直接暴露成契约破坏。
+    这里如实列出来，是不想让「官方契约」四个字变成免检金牌。
     """
     spec = get_spec()
     findings: list[str] = []

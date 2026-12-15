@@ -33,6 +33,11 @@ GitHub `api` job 会临时起一个 GitLab CE。**镜像必须按 digest 钉死�
 现在用 `/users/sign_in` 返回 200 作为 Rails 就绪信号，并在循环里检查容器是否提前退出，
 退出则立刻打印 `docker logs` 失败，不再空耗整个超时窗口。
 
+契约基准按三层哈希锁：官方原文 `openapi-upstream.json`、人工评审补丁
+`openapi-patches.json`、生成的运行时 `gitlab-openapi.json`。
+`tools/contract_lock.py --verify` 会从原文重新应用补丁并要求与运行时契约逐字节一致，
+所以改补丁必须走 `--fetch` 重建锁；只改运行时 JSON 会被 CI 拦下。
+
 ## 2. 四档触发源
 
 | 触发源 | 什么时候 | 跑什么 | 回答什么问题 | 耗时量级 |

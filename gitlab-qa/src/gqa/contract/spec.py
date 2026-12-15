@@ -21,6 +21,12 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from .patches import (  # 官方原文的窄补丁；不在这里放宽任何接口校验
+    PatchError,
+    apply_patches,
+    canonical_json,
+)
+
 METHODS = {"get", "post", "put", "delete", "patch", "head", "options"}
 DRAFT4 = "http://json-schema.org/draft-04/schema#"
 
@@ -110,6 +116,14 @@ def _rel(path: Path) -> str:
         return path.name
 
 
+def _resolve_doc(rel: str) -> Path:
+    """锁里的相对路径既可能是根目录相对，也可能是 docs 相对（临时目录自检）。"""
+    direct = ROOT / rel
+    if direct.is_file():
+        return direct
+    return ROOT / "docs" / rel
+
+
 def build_lock(
     spec: dict,
     *,
@@ -117,8 +131,17 @@ def build_lock(
     source_ref: str,
     json_path: Path = SPEC_PATH,
     yaml_path: Path | None = SOURCE_YAML,
+    # 默认 None：临时目录里的自检不该意外锁到仓库的补丁文件。
+    # 正式的 --fetch 会显式传入这三个路径。
+    upstream_path: Path | None = None,
+    patches_path: Path | None = None,
 ) -> dict:
-    """由规范内容生成锁文件（供 tools/contract_lock.py 落盘）。"""
+    """由规范内容生成锁文件（供 tools/contract_lock.py 落盘）。
+
+    锁三层哈希：官方原文（upstream）+ 已评审补丁（patches）+ 运行时契约（spec）。
+    只锁运行时文件挡不住「有人把补丁扩大后重新生成契约」——
+    那看起来是一次普通的契约更新，实际是把校验放宽了。
+    """
     lock = {
         "spec_file": _rel(json_path),
         "source_url": SOURCE_URL_TMPL.format(ref=source_ref),
@@ -132,6 +155,22 @@ def build_lock(
     if yaml_path is not None and yaml_path.is_file():
         lock["source_yaml"] = _rel(yaml_path)
         lock["source_yaml_sha256"] = _sha256(yaml_path)
+    if upstream_path is not None and upstream_path.is_file():
+        lock["upstream_file"] = _rel(upstream_path)
+        lock["upstream_sha256"] = _sha256(upstream_path)
+    if patches_path is not None and patches_path.is_file():
+        try:
+            doc = json.loads(patches_path.read_text(encoding="utf-8"))
+            count = sum(
+                len(g.get("operations", []))
+                for g in doc.get("patches", [])
+                if isinstance(g, dict)
+            )
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"补丁文件不可解析：{patches_path}：{exc}") from exc
+        lock["patches_file"] = _rel(patches_path)
+        lock["patches_sha256"] = _sha256(patches_path)
+        lock["patch_count"] = count
     return lock
 
 
@@ -169,27 +208,44 @@ def verify_lock(*, expect_version: str | None = None) -> list[str]:
 
     yaml_rel = lock.get("source_yaml")
     if yaml_rel:
-        yp = ROOT / yaml_rel
+        yp = _resolve_doc(yaml_rel)
         if yp.is_file() and _sha256(yp) != lock.get("source_yaml_sha256"):
             problems.append(f"源 YAML 被改动：{yaml_rel}")
 
-    # 偏差基线同样要锁：它允许一部分校验错误不阻断流水线，
-    # 一旦能被随手改动，「不可跳过的契约基准」就形同虚设。
-    waivers_path = ROOT / "docs" / "contract-waivers.json"
-    if waivers_path.is_file():
-        expected = lock.get("waivers_sha256")
-        if expected and _sha256(waivers_path) != expected:
-            problems.append("docs/contract-waivers.json 被改动（豁免范围变化必须评审）")
+    # 契约必须能从「官方原文 + 已评审补丁」确定性重算出来。
+    # 只锁运行时文件不够：有人把补丁扩大后重新生成契约，看着像正常更新，
+    # 实际是把校验悄悄放宽了。三层哈希缺一不可。
+    upstream_rel = lock.get("upstream_file")
+    patches_rel = lock.get("patches_file")
+    upstream_path = _resolve_doc(upstream_rel) if upstream_rel else None
+    patches_path = _resolve_doc(patches_rel) if patches_rel else None
+    if upstream_path is not None:
+        if not upstream_path.is_file():
+            problems.append(f"缺少官方原文：{upstream_rel}")
+        elif _sha256(upstream_path) != lock.get("upstream_sha256"):
+            problems.append("openapi-upstream.json 被改动——官方原文不允许静默替换")
+    if patches_path is not None:
+        if not patches_path.is_file():
+            problems.append(f"缺少补丁文件：{patches_rel}")
+        elif _sha256(patches_path) != lock.get("patches_sha256"):
+            problems.append("openapi-patches.json 被改动（补丁范围变化必须评审）")
+    if (upstream_path is not None and patches_path is not None
+            and upstream_path.is_file() and patches_path.is_file()):
         try:
-            w = json.loads(waivers_path.read_text(encoding="utf-8"))
-            if w.get("spec_sha256") != lock.get("sha256"):
-                problems.append("偏差基线绑定的 spec_sha256 与当前契约不符，换规范后需重新评审")
-            if w.get("spec_gitlab_version") != lock.get("gitlab_version"):
-                problems.append("偏差基线绑定的 GitLab 版本与锁文件不符")
-        except (OSError, ValueError) as exc:
-            problems.append(f"偏差基线不可解析：{exc}")
-    elif lock.get("waivers_sha256"):
-        problems.append("锁文件登记了偏差基线，但 docs/contract-waivers.json 不存在")
+            upstream = json.loads(upstream_path.read_text(encoding="utf-8"))
+            doc = json.loads(patches_path.read_text(encoding="utf-8"))
+            if doc.get("spec_gitlab_version") != lock.get("gitlab_version"):
+                problems.append("补丁绑定的 GitLab 版本与锁文件不符")
+            if doc.get("upstream_sha256") != lock.get("upstream_sha256"):
+                problems.append("补丁绑定的 upstream_sha256 与锁文件不符")
+            rebuilt = apply_patches(upstream, doc)
+            if canonical_json(rebuilt) != canonical_json(spec):
+                problems.append(
+                    "gitlab-openapi.json 与「官方原文 + 已评审补丁」重算结果不一致——"
+                    "运行时契约不是可复现生成的"
+                )
+        except (OSError, ValueError, PatchError) as exc:
+            problems.append(f"补丁不可应用：{exc}")
     return problems
 
 

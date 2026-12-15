@@ -24,7 +24,6 @@ from jsonschema import Draft4Validator
 
 from gqa.contract.coverage import current as _coverage
 from gqa.contract.spec import OpenAPISpec, get_spec, load_lock
-from gqa.contract.waivers import classify
 
 BREACH_TAG = "[CONTRACT BREACH]"
 BUSINESS_TAG = "[BUSINESS BUG]"
@@ -59,7 +58,9 @@ class ContractResult:
     schema_source: str
     errors: tuple[str, ...]          # 契约破坏（会阻断）
     no_body: bool = False
-    known_gaps: tuple[str, ...] = ()  # 已登记的官方文档缺口（不阻断，但完整可见）
+    # 恒为空，保留字段只为兼容报告消费者：官方文档缺陷已在契约入库前由
+    # 受版本锁保护的补丁修正（docs/openapi-patches.json），运行时零豁免。
+    known_gaps: tuple[str, ...] = ()
 
     @property
     def passed(self) -> bool:
@@ -73,9 +74,15 @@ class ContractResult:
 def _spec_meta() -> str:
     try:
         lock = load_lock()
-        return f"GitLab {lock.get('gitlab_version')} ({lock.get('source_ref')})"
+        return (f"GitLab {lock.get('gitlab_version')} ({lock.get('source_ref')})"
+                f"，已评审补丁 {lock.get('patch_count', 0)} 处")
     except (OSError, ValueError):
         return "未锁定版本"
+
+
+def _error_text(err: Any) -> str:
+    path = "/".join(str(p) for p in err.path) or "<root>"
+    return f"{path}: {err.message}"
 
 
 def _attach(text: str, name: str) -> None:
@@ -101,8 +108,9 @@ def assert_contract(
     `body` 直接传 `resp.json_data`。状态码由调用方给出（或从 Response 读），
     因为 OpenAPI 的响应是按状态码分叉的，脱离状态码谈「响应 schema」没有意义。
 
-    校验永远执行、错误一条不少地列出来。命中偏差基线的归为「已知官方文档
-    缺口」，不阻断但完整可见；其余错误一律抛 ContractViolation 阻断流水线。
+    校验永远执行、错误一条不少地列出来，任何一条都抛 ContractViolation
+    阻断流水线。官方文档自身的错误不在这里豁免，而是在契约入库前用
+    `docs/openapi-patches.json` 修正，并由版本锁保证补丁可复算。
     """
     spec = spec or get_spec()
     source = _spec_meta()
@@ -139,15 +147,13 @@ def assert_contract(
         raise MissingResponseSchema(msg)
 
     validator = Draft4Validator(schema)
-    breaches, gaps = classify(validator.iter_errors(body))
+    errors = sorted(validator.iter_errors(body),
+                    key=lambda e: [str(p) for p in e.path])
+    breaches = tuple(_error_text(e) for e in errors)
     ok = not breaches
     _coverage().record_validation(match.key, ok=ok)
-    if gaps:
-        _coverage().record_known_gaps(match.key, len(gaps))
 
     verdict = "通过" if ok else f"契约破坏，{len(breaches)} 项"
-    if gaps:
-        verdict += f"（另有 {len(gaps)} 项已登记的官方文档缺口，不阻断）"
     report_text = (
         f"端点：{match.key}\n"
         f"状态码：{status}\n"
@@ -158,22 +164,17 @@ def assert_contract(
     if breaches:
         report_text += "\n[契约破坏]\n" + "\n".join(
             f"  {i}. {e}" for i, e in enumerate(breaches, 1))
-    if gaps:
-        report_text += "\n[已知官方文档缺口]\n" + "\n".join(
-            f"  {i}. {e}" for i, e in enumerate(gaps, 1))
     _attach(report_text, "契约基准校验结果")
 
     if not ok:
         shown = "\n".join(f"  {i}. {e}" for i, e in enumerate(breaches[:20], 1))
         more = (f"\n  … 另有 {len(breaches) - 20} 项，见 Allure 附件"
                 if len(breaches) > 20 else "")
-        extra = (f"\n另有 {len(gaps)} 项已登记文档缺口（见附件），不计入本次阻断"
-                 if gaps else "")
         raise ContractViolation(
             f"{BREACH_TAG} {match.key} → HTTP {status}：响应与官方契约不符"
-            f"（{len(breaches)} 项）\n{shown}{more}{extra}\n契约来源：{source}"
+            f"（{len(breaches)} 项）\n{shown}{more}\n契约来源：{source}"
         )
-    return ContractResult(match.key, status, source, breaches, known_gaps=gaps)
+    return ContractResult(match.key, status, source, breaches)
 
 
 def assert_response_contract(
